@@ -1,0 +1,68 @@
+// World units are yards. x runs sideline to sideline, z runs end zone to end zone,
+// y is up. The home goal line is at z = -GOAL_Z, the away goal line at z = +GOAL_Z.
+
+export const TICK_HZ = 30;
+export const DT = 1 / TICK_HZ;
+
+export const FIELD_HALF_W = 160 / 3 / 2; // 53⅓ yards wide
+export const GOAL_Z = 50;                // goal lines
+export const END_Z = 60;                 // back of the end zones
+export const HASH_X = 3.08;              // hash marks (18'6" apart)
+
+export const PLAYER_R = 0.45;            // body radius for collisions
+export const ACCEL = 24;                 // yd/s² toward the wanted velocity
+export const TURBO_MULT = 1.22;
+export const PURSUIT_MULT = 1.2;       // computer defenders sprint when chasing the ball
+export const READ_DELAY = 0.35;        // seconds before the defense reacts to a handoff or catch
+export const TURBO_DRAIN = 0.45;         // stamina per second while sprinting (stamina is 0..1)
+export const TURBO_REGEN = 0.3;
+
+export const TACKLE_RANGE = 0.95;
+export const PASS_SPEED = 23;            // yd/s, horizontal, for short throws
+export const PASS_SPEED_MIN = 15;        // long bombs hang in the air
+export const SNAP_TIME = 0.35;
+export const WHISTLE_PAUSE = 2.6;        // seconds between the whistle and the next lineup
+
+// Top speeds (yd/s) by position
+export const SPEED: Record<string, number> = {
+  QB: 6.8, RB: 7.6, WR: 7.8, OL: 5.6,
+  DL: 6.1, LB: 7.0, DB: 7.5,
+};
+
+// Game flow
+export const QUARTER_SECS = 180;         // 3-minute quarters; the clock runs during plays...
+export const PLAY_RUNOFF = 10;           // ...and this many seconds come off between plays (Blitz-style)
+export const PLAYCALL_SECS = 15;         // time to pick a play
+export const BREAK_PAUSE = 3;            // end of quarter / halftime / overtime banners
+export const LATE_HIT_WINDOW = 1.0;      // seconds after the whistle you can still lay a hit
+export const PLAY_CLOCK = 20;            // seconds to snap (or kick) once lined up, or it's delay of game
+export const CPU_SNAP_DELAY = 1.4;       // how long the computer offense waits before snapping
+
+// Moves
+export const JUKE_TIME = 0.35;
+export const SPIN_TIME = 0.6;
+export const MOVE_COOLDOWN = 1.0;
+export const DIVE_TIME = 0.45;           // ball carrier dive, then he's down
+export const LUNGE_TIME = 0.4;           // dive tackle
+export const LUNGE_RANGE = 1.5;
+export const POCKET_HALF_W = 4.5;        // QB further than this from the ball is out of the pocket
+
+export const TEAM_NAMES = ['HOME', 'AWAY'] as const;
+
+// Passing: tap the throw button for a lob, hold it for a bullet
+export const WINDUP_MIN = 0.22;          // the shortest windup, for a tap
+export const WINDUP_MAX = 0.5;           // held this long, the ball comes out as a full bullet
+export const LOB_HOLD = 0.12;            // held less than this: full lob
+export const BULLET_HOLD = 0.42;         // held at least this: full bullet
+
+// Kicking. The meter gives power 0..1 and accuracy -1..1 (0 = dead centre);
+// kickoffs and punts are also aimed -1..1 (positive = the kicker's right).
+export const KICK_AIM_MAX = 0.3;         // radians at full aim
+export const KICK_HOOK_MAX = 0.25;       // radians of hook on a kickoff / punt at the worst accuracy
+export const FG_HOOK_MAX = 0.16;         // ...and on a field goal or extra point
+export const KICKOFF_YARD = 35;          // kick off from your own 35 (20 after a safety)
+export const XP_YARD = 10;               // extra points are snapped from the 10
+export const FG_SNAP_DEPTH = 7;          // the holder is 7 yards behind the line
+export const PUNT_SNAP_DEPTH = 12;
+export const CROSSBAR_Y = 3.33;          // 10 feet
+export const POST_HALF_W = HASH_X;       // the uprights line up with the hashes

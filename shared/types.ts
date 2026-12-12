@@ -1,0 +1,196 @@
+// Messages and data shared by the server and the browser.
+
+export const ANIMS = [
+  'Idle', 'Ready', 'Stance', 'Run', 'Throw', 'Catch', 'Block', 'Dive', 'Down', 'Juke', 'Spin', 'Knockdown', 'Kick', 'Windup',
+  'Sprint', 'Tackle', 'GetUp', 'Handoff',
+] as const;
+export type Anim = (typeof ANIMS)[number];
+
+export type Team = 0 | 1;
+
+export type OffRole = 'QB' | 'C' | 'LG' | 'RG' | 'RB' | 'WR1' | 'WR2';
+export type DefRole = 'DL1' | 'DL2' | 'DL3' | 'LB1' | 'LB2' | 'DB1' | 'DB2';
+export type Role = OffRole | DefRole;
+
+export type Phase = 'playcall' | 'presnap' | 'live' | 'whistle' | 'break' | 'final';
+
+/** One-shot button presses, already given their meaning by the browser. */
+export type Press = 'snap' | 'pass0' | 'pass1' | 'pass2' | 'release' | 'juke' | 'spin' | 'dive' | 'kneel' | 'tackle' | 'switch' | 'pick';
+
+export type KickKind = 'kickoff' | 'punt' | 'fg' | 'xp';
+
+/** The kick meter runs in the browser (so lag can't spoil the timing) and sends its result. */
+export interface KickResult {
+  aim: number;    // -1..1, kickoffs and punts only (positive = the kicker's right)
+  power: number;  // 0..1
+  acc: number;    // -1..1, 0 = dead centre
+}
+
+/** Browser → server. Movement is already in world space (x, z), length ≤ 1. */
+export interface InputMsg {
+  t: 'in';
+  seq: number;          // numbered so the server can say which inputs it has applied (prediction)
+  mx: number;
+  mz: number;
+  turbo: boolean;
+  press: Press[];
+}
+
+/** Browser → server: the play picked on the play-calling screen. */
+export interface CallMsg {
+  t: 'call';
+  idx: number;
+}
+
+/** Browser → server: the kick meter's result. */
+export interface KickMsg extends KickResult {
+  t: 'kick';
+}
+
+// ---------------------------------------------------------------- rooms
+
+export type RoomMode = 'cpu' | 'versus';
+
+/** Start a room: a game against the computer, or an online room your friend joins with the code. */
+export interface CreateMsg {
+  t: 'create';
+  mode: RoomMode;
+}
+
+/** Join a room by code. `token` (saved from an earlier lobby message) gets you your old seat back. */
+export interface JoinMsg {
+  t: 'join';
+  code: string;
+  token?: string;
+}
+
+/** Lobby: sit on a side, or say you're ready. */
+export interface SideMsg {
+  t: 'side';
+  team: Team;
+}
+export interface ReadyMsg {
+  t: 'ready';
+  ready: boolean;
+}
+/** Leave the room for good (the computer takes over your team in a versus game). */
+export interface LeaveMsg {
+  t: 'leave';
+}
+
+/** Against the computer, the leave screen pauses the game (online games keep going). */
+export interface PauseMsg {
+  t: 'pause';
+  on: boolean;
+}
+
+export type ClientMsg = InputMsg | CallMsg | KickMsg | CreateMsg | JoinMsg | SideMsg | ReadyMsg | LeaveMsg | PauseMsg;
+
+export interface SeatInfo {
+  state: 'open' | 'here' | 'away' | 'cpu';  // away = disconnected, seat held for them
+  ready: boolean;
+  you: boolean;
+}
+
+/** Server → browser whenever the room changes. */
+export interface LobbyMsg {
+  t: 'lobby';
+  code: string;
+  mode: RoomMode;
+  token: string;        // keep this to reclaim your seat after a disconnect
+  you: Team | null;     // null = not seated yet
+  seats: [SeatInfo, SeatInfo];
+  started: boolean;
+}
+
+/** A line across the top of the screen: "AWAY DISCONNECTED — WAITING 52s". Empty clears it. */
+export interface NoticeMsg {
+  t: 'notice';
+  text: string;
+}
+
+export interface ErrorMsg {
+  t: 'error';
+  text: string;
+}
+
+export interface RosterEntry {
+  id: number;
+  team: Team;
+  num: number;
+}
+
+export interface InitMsg {
+  t: 'init';
+  you: Team;
+  roster: RosterEntry[];
+}
+
+/** What the HUD tells the player to do right now. */
+export type Prompt =
+  | 'call'        // pick a play
+  | 'wait'        // waiting for the other side's call
+  | 'snap'        // your offense is lined up
+  | 'cpu-snap'    // you're on defense before the snap
+  | 'kick'        // you're kicking: run the kick meter
+  | 'throw'       // you're the QB with the ball
+  | 'run'         // you're carrying the ball
+  | 'endzone'     // carrying a kick (or interception) in your own end zone: run it out or take a knee
+  | 'defense'     // you're chasing the ball
+  | 'hawk'        // on defense with a pass in the air: you can go up for it
+  | 'watch'       // nothing to do (ball in the air, handoff…)
+  | 'final'
+  | '';
+
+export interface Hud {
+  score: [number, number];
+  quarter: string;      // "Q1".."Q4", "OT"
+  clock: string;        // "2:31"
+  offense: Team;
+  you: Team;
+  down: number;
+  toGo: string;         // "10", "3", "GOAL"
+  situation: string;    // "3RD & 4", "KICKOFF", "EXTRA POINT"
+  ballOn: string;       // "HOME 25", "50"
+  los: number;          // z of the line of scrimmage
+  firstDown: number;    // z of the line to gain
+  dir: 1 | -1;          // which way the offense is going
+  camDir: 1 | -1;       // which way your camera looks: the offense's direction, or the returner's after a turnover
+  /** Play-calling screen: which list, what you've picked (-1 = nothing yet), seconds left. */
+  call: { side: 'off' | 'def'; chosen: number; timeLeft: number } | null;
+  myPlay: string;
+  /** A kick is lined up: what kind, and whether it's yours to kick (meter on screen). */
+  kick: { kind: KickKind; mine: boolean } | null;
+  msg: string;
+  banner: string;       // big centre text between quarters / at the end
+  turbo: number;        // controlled player's stamina 0..1
+  playClock: number | null; // seconds left to snap (or kick) before delay of game; null = not your snap
+  prompt: Prompt;
+}
+
+/** Server → browser, every tick. */
+export interface SnapMsg {
+  t: 's';
+  tick: number;
+  phase: Phase;
+  /** Per player, in roster order: x, z, facing, anim index, speed */
+  p: number[];
+  /** Ball x, y, z */
+  b: [number, number, number];
+  /** Your player: the one you steer, or on defense the one you'd take over. -1 = none */
+  ctl: number;
+  /** true when you're steering `ctl` yourself, false when the computer is */
+  ctlActive: boolean;
+  /** Receivers you can throw to right now: [playerId, buttonIndex] */
+  icons: [number, number][];
+  hud: Hud;
+  /** The ball carrier, or -1. */
+  bh: number;
+  /** Your steered player, for prediction: x, z, vx, vz, top speed, stamina, free (1 = plain running,
+   *  2 = winding up a throw (no turbo), 0 = mid-move / down, don't predict). Null when you're not steering anyone. */
+  me: [number, number, number, number, number, number, number] | null;
+  /** The last input (seq) the server had applied when it made this snapshot. Set by the room. */
+  ack: number;
+}
+
+export type ServerMsg = InitMsg | SnapMsg | LobbyMsg | NoticeMsg | ErrorMsg;

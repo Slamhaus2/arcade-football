@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arcade Football</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud">
+      <div id="board" class="panel">
+        <div id="score"></div>
+        <div class="line"><span id="down">1ST &amp; 10</span><span class="sep">·</span><span id="ballon"></span></div>
+      </div>
+      <div id="mycall" class="panel"></div>
+      <div id="msg"></div>
+      <div id="prompt"></div>
+      <div id="turbo" class="panel"><span>TURBO</span><div class="bar"><div id="turbofill"></div></div></div>
+      <div id="kickmeter" class="panel"><div class="label"></div><canvas width="120" height="62"></canvas></div>
+      <div id="banner"></div>
+      <div id="playcall">
+        <div class="head"><span class="title"></span><span class="clock"></span></div>
+        <div class="tabs"></div>
+        <div class="cards"></div>
+        <div class="help"></div>
+      </div>
+      <div id="notice"></div>
+      <div id="roomtag"></div>
+      <div id="loading">LOADING…</div>
+      <div id="menu">
+        <div class="logo"><span class="l1">ARCADE</span><span class="l2">FOOTBALL</span><span class="ball"></span></div>
+        <div id="home" class="screen">
+          <button class="btn" data-act="cpu">PLAY THE COMPUTER</button>
+          <button class="btn" data-act="versus">CREATE ONLINE GAME</button>
+          <div class="join">
+            <input id="code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" />
+            <button class="btn" data-act="join">JOIN</button>
+          </div>
+          <button class="btn" data-act="rejoin" id="rejoin"></button>
+          <div class="err"></div>
+          <button class="btn" data-act="sound" id="soundbtn">SOUND: ON</button>
+          <div class="hint">M TURNS THE SOUND ON/OFF IN A GAME</div>
+        </div>
+        <div id="lobby" class="screen">
+          <div class="code">GAME CODE <b id="lobbycode"></b></div>
+          <div class="link"><span id="lobbylink"></span> <button class="btn" data-act="copy">COPY LINK</button></div>
+          <div class="sides">
+            <button class="btn side t0" data-act="side0"><span class="name">HOME</span><span class="who"></span></button>
+            <button class="btn side t1" data-act="side1"><span class="name">AWAY</span><span class="who"></span></button>
+          </div>
+          <button class="btn" data-act="ready" id="readybtn">READY</button>
+          <button class="btn" data-act="leave">BACK</button>
+          <div class="status"></div>
+        </div>
+        <div id="quit" class="screen">
+          <div class="code" id="quittitle">LEAVE THIS GAME?</div>
+          <button class="btn" data-act="stay">KEEP PLAYING</button>
+          <button class="btn" data-act="leave">LEAVE</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

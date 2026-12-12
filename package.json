@@ -1,0 +1,30 @@
+{
+  "name": "arcade-football",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false server/index.ts",
+    "build": "vite build",
+    "start": "NODE_ENV=production tsx server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "simtest": "tsx scripts/sim-test.ts",
+    "balance": "tsx scripts/balance.ts",
+    "model": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/blender/make_player.py -- \"$PWD/public/models/player.glb\"",
+    "nettest": "tsx scripts/net-test.ts"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
