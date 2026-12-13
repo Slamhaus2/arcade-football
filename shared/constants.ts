@@ -16,6 +16,26 @@ export const PURSUIT_MULT = 1.2;       // computer defenders sprint when chasing
 export const READ_DELAY = 0.35;        // seconds before the defense reacts to a handoff or catch
 export const TURBO_DRAIN = 0.45;         // stamina per second while sprinting (stamina is 0..1)
 export const TURBO_REGEN = 0.3;
+export const TURBO_REST = 0.6;           // seconds off the button before stamina starts coming back
+export const TURBO_RECOVER = 1;          // run it dry and you're winded: no turbo until it's full again
+
+/** Turbo stamina, shared by the server and the browser's prediction so they agree. */
+export interface Stamina { stamina: number; winded: boolean; rest: number }
+/** True when he can sprint right now with the button held. */
+export function canTurbo(s: Stamina, pressed: boolean): boolean {
+  return pressed && !s.winded && s.stamina > 0;
+}
+export function stepStamina(s: Stamina, sprinting: boolean, dt: number) {
+  if (sprinting) {
+    s.stamina = Math.max(0, s.stamina - TURBO_DRAIN * dt);
+    s.rest = 0;
+    if (s.stamina <= 0) s.winded = true;
+  } else {
+    s.rest += dt;
+    if (s.rest >= TURBO_REST) s.stamina = Math.min(1, s.stamina + TURBO_REGEN * dt);
+    if (s.winded && s.stamina >= TURBO_RECOVER) s.winded = false;
+  }
+}
 
 export const TACKLE_RANGE = 0.95;
 export const PASS_SPEED = 23;            // yd/s, horizontal, for short throws
@@ -48,6 +68,11 @@ export const LUNGE_RANGE = 1.5;
 export const POCKET_HALF_W = 4.5;        // QB further than this from the ball is out of the pocket
 
 export const TEAM_NAMES = ['HOME', 'AWAY'] as const;
+/** Online players name their own team. The pixel font has letters, digits and spaces; 8 is what fits. */
+export const TEAM_NAME_MAX = 8;
+export function cleanTeamName(raw: unknown): string {
+  return String(raw ?? '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/ +/g, ' ').trimStart().slice(0, TEAM_NAME_MAX);
+}
 
 // Passing: tap the throw button for a lob, hold it for a bullet
 export const WINDUP_MIN = 0.22;          // the shortest windup, for a tap

@@ -81,12 +81,15 @@ function botInput(g: Game, team: Team, s: { throwAt: number; target: number; lat
   return inp;
 }
 
+const resultKinds: Record<string, number> = {};
+
 function playGame(humans: [boolean, boolean], label: string) {
   const g = new Game(humans);
   const bots = [0, 1].map(() => ({ throwAt: 2, target: 0, lat: 0, dive: 1, hold: 0.2, stall: false }));
   let delayLos = 0, delayDown = 0, delayMsg = false;
   let lastPhase = g.phase, losAtSnap = 0, downAtSnap = 1, kind = 'pass', offAtSnap: Team = 0;
   let scoreAtSnap = [0, 0], lastQuarter = 1, liveTicks = 0, lateCounted = false;
+  let camWas = g.attackDir(g.camTeam), camTurns = 0;
   for (let tick = 0; tick < 400_000; tick++) {
     const inputs = [0, 1].map((t) => (humans[t] ? botInput(g, t as Team, bots[t]) : null));
     g.step(inputs);
@@ -105,7 +108,13 @@ function playGame(humans: [boolean, boolean], label: string) {
       if (g.down !== delayDown) fail(`${label}: delay of game changed the down`);
     }
     if (g.phase === 'presnap' && !g.msg.startsWith('DELAY')) { delayLos = g.los; delayDown = g.down; delayMsg = false; }
+    // the camera turns at most once between one snap and the next (a return or a pick), never back again
+    const cam = g.attackDir(g.camTeam);
+    if (cam !== camWas) { camTurns++; camWas = cam; }
+    if (g.phase === 'break') camTurns = 0; // halftime / overtime: a real change of ends
+    if (camTurns > 1) { fail(`${label}: camera flipped ${camTurns} times in one play (${g.offPlay.name}, ${g.msg})`); camTurns = 0; }
     if (lastPhase === 'presnap' && g.phase === 'live') {
+      camTurns = 0;
       losAtSnap = g.los; downAtSnap = g.down; kind = g.offPlay.kind; offAtSnap = g.offense;
       scoreAtSnap = [...g.score];
     }
@@ -153,6 +162,15 @@ function playGame(humans: [boolean, boolean], label: string) {
       if (!/TOUCHDOWN|SAFETY|IS GOOD/.test(m) && (gained[0] || gained[1])) fail(`${label}: points without a score (${m})`);
       if (m.includes('TOUCHDOWN') && g.quarter <= 4 && (g.offense !== scorer || g.nextPlay !== 'xp')) fail(`${label}: no extra point for the scorers after a TD`);
       if (m.includes('TURNOVER ON DOWNS') && g.offense === offAtSnap) fail(`${label}: turnover on downs kept the ball`);
+      // the splash after the whistle names what happened
+      const r = g.result;
+      if (!r) fail(`${label}: no result for '${m}'`);
+      else {
+        if (m.includes('TOUCHDOWN') && r.kind !== 'td') fail(`${label}: touchdown shown as ${r.kind}`);
+        if (m.startsWith('SACK') && r.kind !== 'sack') fail(`${label}: sack shown as ${r.kind}`);
+        if (m.includes('FIRST DOWN') && !['first', 'td', 'pick'].includes(r.kind)) fail(`${label}: first down shown as ${r.kind}`);
+        resultKinds[r.kind] = (resultKinds[r.kind] ?? 0) + 1;
+      }
     }
     if (g.phase === 'whistle' && g.msg.includes('LATE HIT') && !lateCounted) { lateCounted = true; stats.lateHits++; }
     if (g.phase !== 'whistle') lateCounted = false;
@@ -179,5 +197,6 @@ console.log(`avg yards  pass ${(stats.passYds / stats.pass).toFixed(1)}  run ${(
 console.log(`FG ${stats.fgMade}/${stats.fgAtt}  XP ${stats.xpMade}/${stats.xpAtt}  punts ${stats.punts} (avg ${(stats.puntNet / Math.max(1, stats.punts)).toFixed(1)} yds net)  kickoffs ${stats.kickoffs} (${stats.koTouchback} touchbacks, avg start own ${(stats.koStart / Math.max(1, stats.koStarts)).toFixed(0)})  return TDs ${stats.returnTD}`);
 console.log(`drops ${stats.drops}  delay-of-game penalties ${stats.delays}`);
 console.log(`TDs ${stats.td}  INTs ${stats.int}  sacks ${stats.sack}  turnovers on downs ${stats.tod}  safeties ${stats.safety}  late hits ${stats.lateHits}`);
+console.log('results', JSON.stringify(resultKinds));
 console.log(errors ? `${errors} FAILURES` : 'all checks passed');
 process.exit(errors ? 1 : 0);

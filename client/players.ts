@@ -10,8 +10,19 @@ import { SKIN_TONES, TEAMS } from './teams';
 
 const MODEL_SCALE = 1 / 0.9144; // the model is built in metres; the world is in yards
 const ANIM_FPS = 12;
-const ONE_SHOT: Anim[] = ['Throw', 'Catch', 'Dive', 'Down', 'Juke', 'Spin', 'Knockdown', 'Kick', 'Windup', 'Tackle', 'GetUp', 'Handoff'];
+const LOOPS: Anim[] = ['Idle', 'Ready', 'Stance', 'Block', 'Run', 'Sprint', 'Carry', 'CarrySprint', 'Jump', 'Flex', 'Dejected'];
+/** Running cycles share one stride, so switching between them (or catching on the run) keeps the step. */
+const STRIDE: Anim[] = ['Run', 'Sprint', 'Carry', 'CarrySprint'];
+/** On the move, these play on the arms and body only, over running legs: no sliding along frozen. */
+const UPPER: Anim[] = ['Reach', 'Catch', 'Throw', 'Windup', 'Handoff'];
+const UPPER_BONES = /^(spine|head|upperarm|forearm)/;
+const LEG_BONES = /^(hips|thigh|shin)/;
+const MOVING = 1.2;    // yd/s
+const FADE_FRAMES = 2; // blend into a new animation over this many frames instead of snapping
 const RUN_CYCLE_SPEED = 7; // yd/s the run cycle was keyed for
+
+type Action = THREE.AnimationAction;
+interface Layer { anim: Anim; t: number; legs: Anim | null }
 
 export function loadPlayerModel(): Promise<GLTF> {
   return new GLTFLoader().loadAsync('/models/player.glb');
@@ -20,9 +31,15 @@ export function loadPlayerModel(): Promise<GLTF> {
 export class PlayerView {
   readonly root = new THREE.Group();
   private mixer: THREE.AnimationMixer;
-  private actions = new Map<string, THREE.AnimationAction>();
-  private current: Anim | null = null;
-  private t = 0;
+  private full = new Map<string, Action>();
+  private upper = new Map<string, Action>();
+  private legs = new Map<string, Action>();
+  private cur: Layer | null = null;
+  private prev: Layer | null = null;
+  private fadeT = 0;
+  private stride = 0;            // 0..1 through the running cycle
+  private strideAnim: Anim = 'Run';
+  private weights = new Map<Action, [number, number]>(); // this frame: time, weight
 
   constructor(gltf: GLTF, team: Team, id: number, num: number) {
     const body = SkeletonUtils.clone(gltf.scene);
@@ -60,28 +77,80 @@ export class PlayerView {
     shadow.position.y = 0.02;
     this.root.add(shadow);
 
+    // every clip whole, plus arms-only versions of the upper-body moves and legs-only running
     this.mixer = new THREE.AnimationMixer(body);
+    const add = (map: Map<string, Action>, clip: THREE.AnimationClip) => {
+      const a = this.mixer.clipAction(clip);
+      a.play();
+      a.enabled = false; // switched on per frame, with its own time and weight
+      map.set(clip.name, a);
+    };
+    const part = (clip: THREE.AnimationClip, bones: RegExp) =>
+      new THREE.AnimationClip(clip.name, clip.duration, clip.tracks.filter((t) => bones.test(t.name)));
     for (const clip of gltf.animations) {
-      const action = this.mixer.clipAction(clip);
-      if (ONE_SHOT.includes(clip.name as Anim)) {
-        action.setLoop(THREE.LoopOnce, 1);
-        action.clampWhenFinished = true;
-      }
-      this.actions.set(clip.name, action);
+      const name = clip.name as Anim;
+      add(this.full, clip);
+      if (UPPER.includes(name)) add(this.upper, part(clip, UPPER_BONES));
+      if (STRIDE.includes(name)) add(this.legs, part(clip, LEG_BONES));
     }
   }
 
   update(anim: Anim, speed: number, dt: number) {
-    if (anim !== this.current) {
-      if (this.current) this.actions.get(this.current)?.stop();
-      this.actions.get(anim)?.reset().play();
-      this.current = anim;
-      this.t = 0;
+    const moving = speed > MOVING;
+    if (STRIDE.includes(anim)) this.strideAnim = anim;
+    // the stride carries on underneath everything, paced by how fast he's going
+    const strideLen = this.full.get(this.strideAnim)?.getClip().duration ?? 0.7;
+    this.stride = (this.stride + (dt * THREE.MathUtils.clamp(speed / RUN_CYCLE_SPEED, 0.6, 1.6)) / strideLen) % 1;
+
+    const legs = UPPER.includes(anim) && moving ? this.strideAnim : null;
+    if (!this.cur || anim !== this.cur.anim) {
+      this.prev = this.cur;
+      this.cur = { anim, t: 0, legs };
+      this.fadeT = 0;
+    } else {
+      this.cur.legs = legs; // started or stopped running mid-catch: just swap the legs
     }
-    const rate = anim === 'Run' || anim === 'Sprint' ? THREE.MathUtils.clamp(speed / RUN_CYCLE_SPEED, 0.6, 1.6) : 1;
-    this.t += dt * rate;
-    // step the animation in whole frames for the PS1 feel
-    this.mixer.setTime(Math.floor(this.t * ANIM_FPS) / ANIM_FPS);
+    this.cur.t += dt;
+    if (this.prev) this.prev.t += dt;
+    this.fadeT += dt;
+
+    // blend in over a couple of frames, stepped like everything else
+    let w = 1;
+    if (this.prev) {
+      w = Math.min(1, (Math.floor(this.fadeT * ANIM_FPS) + 1) / (FADE_FRAMES + 1));
+      if (w >= 1) this.prev = null;
+    }
+    this.weights.clear();
+    this.pose(this.cur, w);
+    if (this.prev) this.pose(this.prev, 1 - w);
+    for (const map of [this.full, this.upper, this.legs]) {
+      for (const a of map.values()) {
+        const tw = this.weights.get(a);
+        a.enabled = !!tw;
+        if (!tw) continue;
+        a.time = tw[0];
+        a.setEffectiveWeight(tw[1]);
+      }
+    }
+    this.mixer.update(0);
+  }
+
+  /** One animation's share of this frame: which actions, at what (whole-frame) time. */
+  private pose(layer: Layer, w: number) {
+    const set = (a: Action | undefined, t: number) => {
+      if (!a) return;
+      const d = a.getClip().duration;
+      t = Math.floor(t * ANIM_FPS) / ANIM_FPS; // step in whole frames for the PS1 feel
+      t = LOOPS.includes(a.getClip().name as Anim) ? t % d : Math.min(t, d - 1e-4);
+      const had = this.weights.get(a);
+      this.weights.set(a, [t, (had?.[1] ?? 0) + w]);
+    };
+    const strideT = (name: Anim) => this.stride * (this.full.get(name)?.getClip().duration ?? 0);
+    if (STRIDE.includes(layer.anim)) set(this.full.get(layer.anim), strideT(layer.anim));
+    else if (layer.legs) {
+      set(this.upper.get(layer.anim), layer.t);
+      set(this.legs.get(layer.legs), strideT(layer.legs));
+    } else set(this.full.get(layer.anim), layer.t);
   }
 }
 

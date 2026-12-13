@@ -6,7 +6,7 @@ import {
   ACCEL, BREAK_PAUSE, BULLET_HOLD, CPU_SNAP_DELAY, CROSSBAR_Y, DIVE_TIME, DT, END_Z, FG_HOOK_MAX, FIELD_HALF_W,
   GOAL_Z, HASH_X, JUKE_TIME, KICK_AIM_MAX, KICK_HOOK_MAX, KICKOFF_YARD, LATE_HIT_WINDOW, LOB_HOLD, LUNGE_RANGE,
   LUNGE_TIME, MOVE_COOLDOWN, PASS_SPEED, PASS_SPEED_MIN, PLAY_RUNOFF, PLAYCALL_SECS, PLAYER_R, POST_HALF_W,
-  QUARTER_SECS, SNAP_TIME, SPEED, SPIN_TIME, TACKLE_RANGE, TEAM_NAMES, TURBO_DRAIN, TURBO_MULT, TURBO_REGEN,
+  QUARTER_SECS, SNAP_TIME, SPEED, SPIN_TIME, TACKLE_RANGE, TEAM_NAMES, TURBO_MULT, canTurbo, stepStamina,
   WHISTLE_PAUSE, FG_SNAP_DEPTH, PLAY_CLOCK, PUNT_SNAP_DEPTH, WINDUP_MAX, WINDUP_MIN, XP_YARD,
 } from './constants';
 import { aiVelocity, outOfPocket, type Vec } from './ai';
@@ -15,7 +15,7 @@ import {
   type DefAssign, type DefPlay, type OffPlay, type Spot,
 } from './plays';
 import {
-  ANIMS, type Anim, type DefRole, type Hud, type KickKind, type KickResult, type OffRole, type Phase, type Press,
+  ANIMS, type Anim, type PlayResult, type ResultKind, type DefRole, type Hud, type KickKind, type KickResult, type OffRole, type Phase, type Press,
   type Prompt, type Role, type RosterEntry, type SnapMsg, type Team,
 } from './types';
 
@@ -69,6 +69,8 @@ export interface PlayerState {
   kickT: number;
   kneel: boolean;      // took a knee in the end zone
   stamina: number;
+  winded: boolean;     // ran turbo dry: none until it's partly back
+  rest: number;        // seconds since he last used turbo
   turbo: boolean;
   hist: number[];      // recent positions, x/z pairs, newest last
 }
@@ -177,8 +179,14 @@ export class Game {
   passThrown = false;
   ballOutAt = 0;      // liveT when the ball was handed off or caught
   turnover = false;   // the defense has the ball (interception return)
+  /** The team the camera sits behind: the offense, or whoever took the ball off them. */
+  camTeam: Team = 0;
   qbOutT = 0;         // how long the QB has been out of the pocket with the ball
   lastTackler = -1;
+  /** The last play's headline, and who's celebrating (or sulking) until the next lineup. */
+  result: PlayResult | null = null;
+  private resultId = 0;
+  private celebs = new Map<number, Anim>();
   whistleDefense: Team = 1;
   lateT = 0;
   lateHitDone = false;
@@ -202,8 +210,12 @@ export class Game {
   banner = '';
   private spyCache = { tick: -1, id: -1 };
 
-  constructor(humans: [boolean, boolean] = [true, false]) {
+  /** Team names for messages and the HUD. */
+  names: [string, string];
+
+  constructor(humans: [boolean, boolean] = [true, false], names: [string, string] = [...TEAM_NAMES]) {
     this.humans = humans;
+    this.names = names;
     this.players = [];
     for (const team of [0, 1] as Team[]) {
       for (const l of LAYOUT) {
@@ -215,7 +227,7 @@ export class Game {
           blockTarget: -1, blockedBy: -1, blockT: 0, shedAt: 0, freed: false,
           stun: 0, tackleT: 0, handT: 0, pickT: 0, down: false, knock: 0, lunge: 0, lungeX: 0, lungeZ: 0, lungeHit: false, diving: false,
           jukeT: 0, jukeX: 0, jukeZ: 0, spinT: 0, moveCD: 0,
-          throwT: 0, catchT: 0, kickT: 0, kneel: false, stamina: 1, turbo: false, hist: [],
+          throwT: 0, catchT: 0, kickT: 0, kneel: false, stamina: 1, winded: false, rest: 0, turbo: false, hist: [],
         });
       }
     }
@@ -455,6 +467,10 @@ export class Game {
     this.handedOff = this.offPlay.kind === 'run' && !this.offPlay.handoff; // a QB run: nothing to hand off
     this.passThrown = false;
     this.turnover = false;
+    this.camTeam = this.offense;
+    this.lastTackler = -1;
+    this.result = null;
+    this.celebs.clear();
     this.qbOutT = 0;
     this.lateT = 0;
     this.lateHitDone = false;
@@ -489,7 +505,7 @@ export class Game {
         route: [], routeIdx: 0, assign: null, zone: null,
         blockTarget: -1, blockedBy: -1, blockT: 0, shedAt: 0, freed: false,
         stun: 0, tackleT: 0, handT: 0, pickT: 0, down: false, knock: 0, lunge: 0, lungeHit: false, diving: false,
-        jukeT: 0, spinT: 0, moveCD: 0, throwT: 0, catchT: 0, kickT: 0, kneel: false, stamina: 1, turbo: false,
+        jukeT: 0, spinT: 0, moveCD: 0, throwT: 0, catchT: 0, kickT: 0, kneel: false, stamina: 1, winded: false, rest: 0, turbo: false,
       });
       p.hist.length = 0;
     }
@@ -921,6 +937,7 @@ export class Game {
       const z = oz + (L.z - oz) * f;
       if (z * dir >= GOAL_Z) return this.endPlay('TOUCHBACK', { kind: 'touchback', team: recv, yard: 20 });
       this.turnover = true;
+      this.camTeam = other(this.offense);
       return this.endPlay('PUNT OUT OF BOUNDS', { kind: 'spot', z, x: Math.sign(L.x) * HASH_X });
     }
     // a punt into the end zone, or any kick past the back of it, is a touchback;
@@ -943,6 +960,7 @@ export class Game {
       return;
     }
     this.turnover = true;
+    this.camTeam = other(this.offense);
     if (deep >= 0) return this.endPlay('TOUCHBACK', { kind: 'touchback', team: recv, yard: 25 });
     this.endPlay(kind === 'kickoff' ? 'KICK NOT FIELDED' : 'PUNT DOWNED', { kind: 'spot', z: L.z, x: L.x });
   }
@@ -974,7 +992,7 @@ export class Game {
       const len = Math.hypot(human.mx, human.mz);
       const k = len > 1 ? 1 / len : 1;
       const planted = this.windup && p.id === this.carrier ? 0.5 : 1; // stepping into the throw
-      p.turbo = human.turbo && p.stamina > 0.05 && len > 0.2 && planted === 1;
+      p.turbo = canTurbo(p, human.turbo) && len > 0.2 && planted === 1;
       const s = p.maxSpeed * (p.turbo ? TURBO_MULT : 1) * spin * planted;
       return { x: human.mx * k * s, z: human.mz * k * s };
     }
@@ -1030,8 +1048,7 @@ export class Game {
       p.z += p.vz * dt;
       const sp = Math.hypot(p.vx, p.vz);
       if (sp > 0.6 && !p.down && p.knock <= 0 && p.lunge <= 0 && p.jukeT <= 0) p.facing = Math.atan2(p.vx, p.vz);
-      if (p.turbo) p.stamina = Math.max(0, p.stamina - TURBO_DRAIN * dt);
-      else p.stamina = Math.min(1, p.stamina + TURBO_REGEN * dt);
+      stepStamina(p, p.turbo, dt);
       p.x = clamp(p.x, -FIELD_HALF_W - 4, FIELD_HALF_W + 4);
       p.z = clamp(p.z, -END_Z - 3, END_Z + 3);
     }
@@ -1076,10 +1093,15 @@ export class Game {
         b.x = h.x - Math.cos(h.facing) * 0.35 - Math.sin(h.facing) * 0.15;
         b.z = h.z + Math.sin(h.facing) * 0.35 - Math.cos(h.facing) * 0.15;
         b.y = 2.05;
+      } else if (this.tucked(h)) {
+        // tucked under his right arm
+        b.x = h.x + Math.sin(h.facing) * 0.18 - Math.cos(h.facing) * 0.17;
+        b.z = h.z + Math.cos(h.facing) * 0.18 + Math.sin(h.facing) * 0.17;
+        b.y = 1.25;
       } else {
         b.x = h.x + Math.sin(h.facing) * 0.25;
         b.z = h.z + Math.cos(h.facing) * 0.25;
-        b.y = h.down || h.lunge > 0 ? 0.35 : 1.1;
+        b.y = h.down || h.lunge > 0 ? 0.35 : 1.15;
       }
     } else if (b.state === 'dead' && b.y > 0.15) {
       b.y = Math.max(0.15, b.y - 6 * dt);
@@ -1116,6 +1138,7 @@ export class Game {
     if (p.team !== this.offense && !this.turnover) {
       // interception: the old offense's human picks up the closest man to chase him
       this.turnover = true;
+      this.camTeam = other(this.offense);
       const t = this.offense;
       if (this.humans[t]) {
         this.sel[t] = -1;
@@ -1263,6 +1286,8 @@ export class Game {
 
   private endPlay(msg: string, end: PlayEnd) {
     const c = this.carrierP();
+    const offAtSnap = this.offense, picked = this.turnover && end.kind === 'spot' && !this.isKickPlay();
+    const target = this.ball.target >= 0 ? this.players[this.ball.target] : null;
     this.whistleDefense = c ? other(c.team) : other(this.offense);
     this.phase = 'whistle';
     this.phaseT = WHISTLE_PAUSE;
@@ -1325,7 +1350,82 @@ export class Game {
         break;
       }
     }
+    this.setResult(msg, end, c, offAtSnap, picked, target);
     if (scoring && this.quarter >= 5) this.gameOver = true; // overtime: next score wins
+  }
+
+  /** The headline for the splash, and who celebrates how. */
+  private setResult(msg: string, end: PlayEnd, c: PlayerState | null, off: Team, picked: boolean, target: PlayerState | null) {
+    const kind: ResultKind = end.kind === 'td' ? 'td'
+      : end.kind === 'safety' ? 'safety'
+      : picked ? 'pick'
+      : msg.startsWith('SACK') ? 'sack'
+      : end.kind === 'kick' ? (end.good ? 'kickgood' : 'kickmiss')
+      : this.msg.includes('TURNOVER ON DOWNS') ? 'downs'
+      : this.msg.includes('FIRST DOWN') ? 'first'
+      : 'plain';
+    const fg = this.offPlay.kind === 'fg';
+    const head = {
+      td: 'TOUCHDOWN!', safety: 'SAFETY!', pick: 'INTERCEPTED!', sack: 'SACK!',
+      kickgood: "IT'S GOOD!", kickmiss: 'NO GOOD', downs: 'TURNOVER ON DOWNS', first: 'FIRST DOWN!', plain: msg,
+    }[kind];
+    const gain = /[+-]\d+/.exec(msg)?.[0];
+    const sub = kind === 'td' || kind === 'safety' ? this.names[end.kind === 'td' || end.kind === 'safety' ? end.team : off]
+      : kind === 'kickgood' ? (fg ? 'FIELD GOAL  +3' : 'EXTRA POINT')
+      : kind === 'kickmiss' ? this.kickMiss
+      : kind === 'first' || kind === 'sack' ? (gain ? `${gain} YARDS` : '')
+      : kind === 'pick' ? this.names[other(off)]
+      : '';
+    const tier = kind === 'plain' ? 0 : kind === 'first' || kind === 'downs' || kind === 'kickmiss' || (kind === 'kickgood' && !fg) ? 1 : 2;
+    const team: Team = kind === 'td' || kind === 'safety' ? (end as { team: Team }).team
+      : kind === 'pick' || kind === 'sack' || kind === 'downs' ? other(off) : off;
+    const at = c ?? this.ball;
+    this.result = { id: ++this.resultId, kind, head, sub, tier, team, late: false, z: at.z };
+
+    // celebrations: the nearest few on each side
+    this.celebs.clear();
+    const near = (t: Team, n: number, skip = -1) => this.players
+      .filter((p) => p.team === t && p.id !== skip && !p.down)
+      .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))
+      .slice(0, n);
+    const cheer = (t: Team, n: number, anim: Anim, skip = -1) => { for (const p of near(t, n, skip)) this.celebs.set(p.id, anim); };
+    const kicker = this.byRole('QB');
+    switch (kind) {
+      case 'td':
+        if (c) this.celebs.set(c.id, 'Spike');
+        cheer(team, 3, 'Jump', c?.id);
+        cheer(other(team), 2, 'Dejected');
+        break;
+      case 'safety': cheer(team, 3, 'Jump'); break;
+      case 'pick':
+        cheer(team, 3, 'Jump');
+        this.celebs.set(this.byRoleOf(off, 'QB').id, 'Dejected');
+        break;
+      case 'sack':
+        if (this.lastTackler >= 0) this.celebs.set(this.lastTackler, 'Flex');
+        cheer(team, 2, 'Jump', this.lastTackler);
+        break;
+      case 'kickgood': this.celebs.set(kicker.id, 'Jump'); break;
+      case 'kickmiss': this.celebs.set(kicker.id, 'Dejected'); break;
+      case 'downs': cheer(team, 3, 'Jump'); break;
+      case 'first': {
+        // the runner (if he's on his feet) and the nearest teammate signal it, pointing downfield
+        const pointers = near(off, c && !c.down ? 1 : 2, c?.down ? c.id : -1);
+        for (const p of pointers) {
+          this.celebs.set(p.id, 'Point');
+          p.facing = this.attackDir(off) > 0 ? 0 : Math.PI;
+        }
+        break;
+      }
+      case 'plain':
+        if (msg === 'DROPPED' && target) this.celebs.set(target.id, 'Dejected');
+        if (msg === 'BROKEN UP') cheer(other(off), 1, 'Flex');
+        break;
+    }
+  }
+
+  private byRoleOf(team: Team, role: string): PlayerState {
+    return this.players.find((p) => p.team === team && p.offRole === role)!;
   }
 
   private nextDown() {
@@ -1339,6 +1439,8 @@ export class Game {
 
   private changePossession(team: Team) {
     this.offense = team;
+    // the camera stays with whoever has the ball: no swing back to the old offense at the whistle
+    this.camTeam = team;
   }
 
   /** Late hits: a lunge from the chasing team in the window after the whistle flattens whoever it reaches. */
@@ -1355,6 +1457,7 @@ export class Game {
         p.lunge = 0;
         p.stun = 0.5;
         if (!this.lateHitDone) this.msg += '  ·  LATE HIT!';
+        if (this.result) this.result.late = true;
         this.lateHitDone = true;
         break;
       }
@@ -1403,7 +1506,7 @@ export class Game {
     this.gameOver = true;
     this.phase = 'final';
     const [h, a] = this.score;
-    this.banner = h === a ? 'FINAL  ·  TIE' : `FINAL  ·  ${TEAM_NAMES[h > a ? 0 : 1]} WINS`;
+    this.banner = h === a ? 'FINAL  ·  TIE' : `FINAL  ·  ${this.names[h > a ? 0 : 1]} WINS`;
     this.msg = '';
   }
 
@@ -1415,7 +1518,9 @@ export class Game {
     if (p.down) return this.phase === 'whistle' && this.phaseT < 1.2 ? 'GetUp' : 'Down';
     if (p.tackleT > 0) return 'Tackle';
     if (p.lunge > 0 || p.stun > 0) return 'Dive';
-    if (p.pickT > 0) return 'Catch';
+    const celeb = this.phase === 'whistle' ? this.celebs.get(p.id) : undefined;
+    if (celeb && Math.hypot(p.vx, p.vz) < 1.5) return celeb;
+    if (p.pickT > 0) return 'Leap';
     if (p.handT > 0) return 'Handoff';
     if (p.kickT > 0) return 'Kick';
     if (this.windup && p.id === this.carrier) return 'Windup';
@@ -1423,6 +1528,7 @@ export class Game {
     if (p.jukeT > 0) return 'Juke';
     if (p.throwT > 0) return 'Throw';
     if (p.catchT > 0) return 'Catch';
+    if (this.reaching(p)) return 'Reach';
     // the holder kneels until the kick is away
     const k = this.offPlay.kind;
     if ((k === 'fg' || k === 'xp') && p.team === this.offense && p.role === 'RB' && !this.kicked && this.phase !== 'playcall') return 'Stance';
@@ -1430,8 +1536,25 @@ export class Game {
       return p.group === 'OL' || p.group === 'DL' ? 'Stance' : 'Ready';
     }
     if (p.blockedBy >= 0 || (p.blockTarget >= 0 && this.phase === 'live' && this.isEngaged(p))) return 'Block';
-    if (Math.hypot(p.vx, p.vz) > 1) return p.turbo ? 'Sprint' : 'Run';
+    if (Math.hypot(p.vx, p.vz) > 1) {
+      if (this.tucked(p)) return p.turbo ? 'CarrySprint' : 'Carry';
+      return p.turbo ? 'Sprint' : 'Run';
+    }
     return this.phase === 'whistle' || this.phase === 'final' || this.phase === 'break' ? 'Idle' : 'Ready';
+  }
+
+  /** Hands up for a ball that's about to reach him: his pass, his snap, or the kick he's fielding. */
+  private reaching(p: PlayerState): boolean {
+    const b = this.ball;
+    if ((b.state !== 'air' && b.state !== 'snap') || b.T - b.t > 0.45 || p.down || p.stun > 0) return false;
+    return b.target === p.id || (b.target < 0 && this.kicked && p.id === this.returner);
+  }
+
+  /** A runner with the ball tucked under his arm (not a QB still looking to throw). */
+  private tucked(p: PlayerState): boolean {
+    if (p.id !== this.carrier || this.ball.state !== 'held' || this.windup) return false;
+    const lookingToThrow = p.role === 'QB' && p.team === this.offense && this.offPlay.kind === 'pass' && !this.passThrown && !this.turnover;
+    return !lookingToThrow && Math.hypot(p.vx, p.vz) > 1;
   }
 
   private isEngaged(b: PlayerState): boolean {
@@ -1466,7 +1589,7 @@ export class Game {
 
   hud(you: Team): Hud {
     const yl = Math.round(this.los * this.dir + GOAL_Z);
-    const ballOn = yl === 50 ? '50' : yl < 50 ? `${TEAM_NAMES[this.offense]} ${yl}` : `${TEAM_NAMES[other(this.offense)]} ${100 - yl}`;
+    const ballOn = yl === 50 ? '50' : yl < 50 ? `${this.names[this.offense]} ${yl}` : `${this.names[other(this.offense)]} ${100 - yl}`;
     const toGoal = this.firstDownZ * this.dir >= GOAL_Z;
     const toGo = toGoal ? 'GOAL' : String(Math.max(1, Math.round((this.firstDownZ - this.los) * this.dir)));
     const secs = Math.ceil(this.clock);
@@ -1482,7 +1605,7 @@ export class Game {
       los: this.los, firstDown: this.firstDownZ, dir: this.dir,
       // behind the offense, so you can read the routes; once the other side has the ball
       // (a kick return or a pick) it swings round behind them so you can see where you're running
-      camDir: this.turnover ? (-this.dir as 1 | -1) : this.dir,
+      camDir: this.attackDir(this.camTeam),
       call: this.phase === 'playcall'
         ? { side: you === this.offense ? 'off' : 'def', chosen: this.calls[you] ?? -1, timeLeft: Math.max(0, Math.ceil(this.callT)) }
         : null,
@@ -1492,7 +1615,9 @@ export class Game {
         : null,
       msg: this.msg,
       banner: this.banner,
+      result: this.phase === 'whistle' ? this.result : null,
       turbo: ctl ? ctl.stamina : 1,
+      winded: ctl ? ctl.winded : false,
       playClock: this.phase === 'presnap' && you === this.offense && this.humans[you]
         ? Math.max(0, Math.ceil(PLAY_CLOCK - this.presnapT)) : null,
       prompt: this.prompt(you),
@@ -1534,7 +1659,7 @@ export class Game {
       const planted = !!this.windup && mine.id === this.carrier; // winding up: half speed, no turbo
       const top = mine.maxSpeed * (planted ? 0.5 : 1);
       const r3 = (v: number) => Math.round(v * 1000) / 1000;
-      me = [r3(mine.x), r3(mine.z), r3(mine.vx), r3(mine.vz), top, r3(mine.stamina), free ? (planted ? 2 : 1) : 0];
+      me = [r3(mine.x), r3(mine.z), r3(mine.vx), r3(mine.vz), top, r3(mine.stamina), free ? (planted ? 2 : 1) : 0, mine.winded ? 1 : 0, r3(mine.rest)];
     }
     return {
       t: 's', tick: this.tick, phase: this.phase, p,

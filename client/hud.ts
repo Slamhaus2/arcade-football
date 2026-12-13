@@ -1,9 +1,9 @@
 // The on-screen panels. Kept to the corners and the top edge so they never sit
 // over the play; the only centred text is the between-quarters / final banner.
 
-import { TEAM_NAMES } from '../shared/constants';
 import type { SnapMsg } from '../shared/types';
 import type { Device } from './input';
+import { TEAMS } from './teams';
 
 const el = (id: string) => document.getElementById(id)!;
 
@@ -14,14 +14,16 @@ export function renderHud(s: SnapMsg, dev: Device) {
   const pad = dev === 'pad';
   const showTurbo = s.ctlActive && (h.prompt === 'run' || h.prompt === 'endzone' || h.prompt === 'throw' || h.prompt === 'defense' || h.prompt === 'hawk');
   el('turbofill').style.width = `${Math.round(h.turbo * 100)}%`;
+  el('turbo').classList.toggle('winded', h.winded);
+  el('turbolabel').textContent = h.winded ? 'WINDED' : 'TURBO';
   el('turbo').style.display = showTurbo ? 'flex' : 'none';
-  const key = [h.score, h.quarter, h.clock, h.offense, h.situation, h.ballOn, h.myPlay, h.msg, h.banner,
+  const key = [TEAMS[0].name, TEAMS[1].name, h.score, h.quarter, h.clock, h.offense, h.situation, h.ballOn, h.myPlay, h.msg, h.banner,
     h.prompt, s.phase, dev, s.ctlActive, h.playClock].join('|');
   if (key === lastKey) return;
   lastKey = key;
 
   // scoreboard: possession arrow, scores, quarter and clock
-  const team = (t: 0 | 1) => `<span class="team t${t}">${h.offense === t ? '▶' : '&nbsp;'}${TEAM_NAMES[t]} <b>${h.score[t]}</b></span>`;
+  const team = (t: 0 | 1) => `<span class="team t${t}">${h.offense === t ? '▶' : '&nbsp;'}${TEAMS[t].name} <b>${h.score[t]}</b></span>`;
   el('score').innerHTML = `${team(0)}${team(1)}<span class="clock">${h.quarter} ${h.clock}</span>`;
   el('down').textContent = h.situation;
   el('ballon').textContent = h.ballOn;

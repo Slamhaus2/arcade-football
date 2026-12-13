@@ -19,6 +19,7 @@ class Player {
   notices: string[] = [];
   errors: string[] = [];
   inits = 0;
+  names: string[] = [];
   seq = 0;
   plays = 0;
   private lastPhase = '';
@@ -34,7 +35,7 @@ class Player {
 
   private on(m: ServerMsg) {
     if (m.t === 'lobby') this.lobby = m;
-    else if (m.t === 'init') this.inits++;
+    else if (m.t === 'init') { this.inits++; this.names = m.names; }
     else if (m.t === 'notice') this.notices.push(m.text);
     else if (m.t === 'error') this.errors.push(m.text);
     else if (m.t === 's') {
@@ -76,12 +77,25 @@ b.send({ t: 'side', team: 0 });
 await sleep(200);
 check(b.lobby?.you === 1, "B can't take A's side");
 
+// team names: cleaned up and cut to 8, shown to both in the lobby
+a.send({ t: 'name', name: '  sharks!! ' });
+b.send({ t: 'name', name: 'longname12345' });
+await sleep(300);
+check(a.lobby?.names.join() === 'SHARKS,LONGNAME', `names cleaned and cut to 8 (${a.lobby?.names})`);
+b.send({ t: 'name', name: '' });
+await sleep(200);
+check(a.lobby?.names[1] === 'AWAY', 'an empty name falls back to AWAY');
+b.send({ t: 'name', name: 'Comets' });
+await sleep(200);
+
 a.send({ t: 'ready', ready: true });
 await sleep(200);
 check(a.inits === 0, 'no start with only one player ready');
 b.send({ t: 'ready', ready: true });
 await sleep(400);
 check(a.inits === 1 && b.inits === 1, 'both ready: the game starts for both');
+check(a.names.join() === 'SHARKS,COMETS' && b.names.join() === 'SHARKS,COMETS', `both get the names at kickoff (${b.names})`);
+b.send({ t: 'name', name: 'NOPE' });
 
 await sleep(12000);
 check(a.snaps > 300 && b.snaps > 300, `snapshots flowing (A ${a.snaps}, B ${b.snaps})`);
@@ -89,14 +103,29 @@ check(a.snap!.hud.you === 0 && b.snap!.hud.you === 1, 'each sees the game from h
 check(a.snap!.ack > 0 && a.snap!.ack <= a.seq, `inputs acknowledged (ack ${a.snap!.ack} of ${a.seq})`);
 check(a.plays + b.plays > 0, `plays are being run (${Math.max(a.plays, b.plays)})`);
 
-// B drops: the game waits
+// A pauses: the game and the clock stop for both, B is told who paused
+a.send({ t: 'pause', on: true });
+await sleep(300);
+const held = b.snaps;
+await sleep(800);
+check(b.snaps === held, 'pause stops the game for both players');
+check(b.notices.includes('SHARKS PAUSED THE GAME'), 'B is told SHARKS paused');
+b.send({ t: 'pause', on: true });
+a.send({ t: 'pause', on: false });
+await sleep(500);
+check(b.snaps === held, 'still stopped while B has paused too');
+b.send({ t: 'pause', on: false });
+await sleep(500);
+check(b.snaps > held + 5, 'game resumes when nobody is paused');
+check(b.notices[b.notices.length - 1] === '', 'pause notice cleared');
+
 const tok = b.lobby!.token;
 b.close();
 await sleep(700);
 const frozen = a.snaps;
 await sleep(700);
 check(a.snaps === frozen, 'game pauses while B is away');
-check(a.notices.some((n) => n.includes('AWAY DISCONNECTED')), 'A is told B dropped');
+check(a.notices.some((n) => n.includes('COMETS DISCONNECTED')), 'A is told B dropped');
 
 // B comes back with his token
 const b2 = new Player('B2');
@@ -104,6 +133,7 @@ await b2.open();
 b2.send({ t: 'join', code, token: tok });
 await sleep(600);
 check(b2.inits === 1 && b2.lobby?.you === 1, 'B reconnects to his seat');
+check(b2.names[1] === 'COMETS', "names can't change once the game is on");
 check(a.snaps > frozen + 5, 'game resumes');
 check(a.notices[a.notices.length - 1] === '', 'notice cleared');
 
@@ -126,12 +156,12 @@ const b3 = new Player('B3');
 await b3.open();
 b3.send({ t: 'join', code, token: tok });
 await sleep(500);
-check(b3.inits === 1 && a.notices.some((n) => n.includes('AWAY IS BACK')), 'B takes his team back from the computer');
+check(b3.inits === 1 && a.notices.some((n) => n.includes('COMETS IS BACK')), 'B takes his team back from the computer');
 
 // A leaves for good
 a.send({ t: 'leave' });
 await sleep(400);
-check(b3.notices.some((n) => n.includes('HOME LEFT')), 'B is told A left; the computer plays HOME');
+check(b3.notices.some((n) => n.includes('SHARKS LEFT')), 'B is told A left; the computer plays HOME');
 
 // a game against the computer starts straight away
 const d = new Player('D');

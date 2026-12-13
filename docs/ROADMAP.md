@@ -71,7 +71,7 @@ Notes from building it:
 - Also: the stick works the play-calling menu, and the camera always sits behind the offense (user requests).
 Notes from building it:
 - Rooms have 4-letter codes (no I/L/O). The link is `/?room=CODE`. Each seat has a token saved in the browser, so reconnecting or refreshing puts you back in your seat; opening the game in a second tab moves you there.
-- A dropped player pauses the game for up to 60 s (`RECONNECT_SECS`), then the computer takes the team until they're back. Leaving (Esc) hands the team to the computer straight away. Empty rooms close after 5 minutes.
+- A dropped player pauses the game for up to 60 s (`RECONNECT_SECS`), then the computer takes the team until they're back. Leaving (Esc, then LEAVE GAME) hands the team to the computer straight away. Empty rooms close after 5 minutes.
 - Prediction: the browser runs your steered player ahead with the server's own movement rules and eases in any correction. It stops predicting during jukes, spins, dives, tackles and while down. Everyone else is drawn 100 ms behind, timed by server tick so jitter doesn't show.
 - Measured with 80 ms fake lag each way: your player reacts within a frame; the server's copy follows ~200 ms later; corrections while running are under ~0.2 yd.
 - Not yet tried over a real tunnel with two people: that's the remaining item.
@@ -95,6 +95,18 @@ Notes from building it:
 - Defense: a play-the-ball button (Y / K) for interceptions.
 - More plays: 8 pass, 6 run (incl. a QB draw), 8 defenses; the offense's menu has PASS / RUN / SPECIAL tabs.
 - Delay of game never moves the ball inside the 1.
+
+### Fixes and stadium pass (2026-12-13)
+- Pause works online too: Esc/Start stops the game and the clock for both players, the other player sees "HOME PAUSED THE GAME", and play carries on once nobody is paused. The pause menu has RESUME and LEAVE GAME.
+- Kick returns and picks: the camera no longer flicks back to the kicking team at the whistle (it stays with whoever has the ball until the next snap). The simulation test now checks for this.
+- Yard numbers were painted mirror-image (2s and 5s swapped); fixed.
+- Stadium: the stands are one closed two-deck bowl (padded wall with sponsor panels, lower deck, lit ribbon board, upper deck, outer wall with windows and entrances), with the corners filled in. A press box sits on the home side. The scoreboards stand on top of each end stand on two legs, with a marquee strip, bulbs round the face, and the game's name when no game is on and on the back. Lattice light towers behind the corners. Team benches, coolers and bench areas on the sidelines, a white restraining line, end zone pylons, goalpost padding and wind flags. Outside: a banded sky with small clouds, grass and a car park.
+- Animation pass: receivers get their hands up as the ball arrives (Reach), then snag it, pull it in and tuck it (Catch). Ball carriers run with the ball tucked under the right arm (Carry / CarrySprint), and the ball is drawn there. "Play the ball" is a real jump (Leap). Catches, throws and handoffs on the move play over running legs instead of sliding along frozen. Every change of animation blends over two frames instead of snapping. Also: hips and shoulders twist in the run, idle and ready stances breathe, blockers drive their feet, and dives push off first.
+- Online team names: each player names their own team in the lobby (TEAM NAME box; letters, digits and spaces, up to 8 so it fits across the end zone). The name is remembered in the browser, follows you if you switch sides, and is fixed at kickoff. It's shown in the lobby, the HUD, "ball on", notices, the final banner, the scoreboards, the wall pads and your end zone. Games against the computer stay HOME / AWAY.
+- Turbo: regen waits 0.6 s after you let go. Run it completely dry and you're WINDED (red, blinking bar): no turbo until the bar is completely full again (user's rule). Holding the button no longer gives a trickle of turbo.
+- What happened on the play: after the whistle a splash names it (TOUCHDOWN!, SACK!, INTERCEPTED!, SAFETY!, IT'S GOOD!, NO GOOD, TURNOVER ON DOWNS, FIRST DOWN!, or the plain result), sized by how big a deal it is, with a detail line and a LATE HIT! tag. Touchdowns and made kicks set off fireworks; sacks, picks and safeties shake the camera and flash the screen; the first-down line blinks where the chains moved.
+- Celebration animations after the whistle: the scorer spikes it and throws his arms up, teammates jump, the sacker flexes, first downs get the point downfield, and drops, picks and TDs allowed get hands on the helmet.
+- The lobby's team-name box is now a highlighted "NAME YOUR TEAM" panel above the sides, the cursor starts in it, and it pulses while empty.
 
 ## Later, if it runs well
 - More players per side, up to 11-on-11.

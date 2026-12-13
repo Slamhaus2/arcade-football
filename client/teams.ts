@@ -14,4 +14,13 @@ export const TEAMS: [TeamLook, TeamLook] = [
   { name: 'AWAY', jersey: 0xeeeeee, helmet: 0x1f3d8a, pants: 0x1f3d8a, trim: 0x1f3d8a, endzone: '#1f3d8a' },
 ];
 
+/** Online games: the names the players picked (HOME / AWAY otherwise). Returns true if anything changed. */
+export function setTeamNames(names: readonly [string, string]): boolean {
+  let changed = false;
+  names.forEach((n, t) => {
+    if (TEAMS[t].name !== n) { TEAMS[t].name = n; changed = true; }
+  });
+  return changed;
+}
+
 export const SKIN_TONES = [0x8d5a3b, 0xc68863, 0x5b3a26, 0xe0b090, 0xa86b45];

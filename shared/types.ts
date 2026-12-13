@@ -3,6 +3,8 @@
 export const ANIMS = [
   'Idle', 'Ready', 'Stance', 'Run', 'Throw', 'Catch', 'Block', 'Dive', 'Down', 'Juke', 'Spin', 'Knockdown', 'Kick', 'Windup',
   'Sprint', 'Tackle', 'GetUp', 'Handoff',
+  'Reach', 'Leap', 'Carry', 'CarrySprint',
+  'Spike', 'Jump', 'Flex', 'Point', 'Dejected',
 ] as const;
 export type Anim = (typeof ANIMS)[number];
 
@@ -78,13 +80,19 @@ export interface LeaveMsg {
   t: 'leave';
 }
 
-/** Against the computer, the leave screen pauses the game (online games keep going). */
+/** The pause menu is open: the game and the clock stop for both players until it's closed. */
 export interface PauseMsg {
   t: 'pause';
   on: boolean;
 }
 
-export type ClientMsg = InputMsg | CallMsg | KickMsg | CreateMsg | JoinMsg | SideMsg | ReadyMsg | LeaveMsg | PauseMsg;
+/** Lobby: your team's name (online games). */
+export interface NameMsg {
+  t: 'name';
+  name: string;
+}
+
+export type ClientMsg = InputMsg | CallMsg | KickMsg | CreateMsg | JoinMsg | SideMsg | ReadyMsg | LeaveMsg | PauseMsg | NameMsg;
 
 export interface SeatInfo {
   state: 'open' | 'here' | 'away' | 'cpu';  // away = disconnected, seat held for them
@@ -100,6 +108,8 @@ export interface LobbyMsg {
   token: string;        // keep this to reclaim your seat after a disconnect
   you: Team | null;     // null = not seated yet
   seats: [SeatInfo, SeatInfo];
+  /** The teams' names as they'll be shown (the defaults until someone picks one). */
+  names: [string, string];
   started: boolean;
 }
 
@@ -124,6 +134,7 @@ export interface InitMsg {
   t: 'init';
   you: Team;
   roster: RosterEntry[];
+  names: [string, string];
 }
 
 /** What the HUD tells the player to do right now. */
@@ -141,6 +152,19 @@ export type Prompt =
   | 'watch'       // nothing to do (ball in the air, handoff…)
   | 'final'
   | '';
+
+/** How the last play ended, shown big after the whistle. */
+export type ResultKind = 'td' | 'safety' | 'pick' | 'sack' | 'kickgood' | 'kickmiss' | 'downs' | 'first' | 'plain';
+export interface PlayResult {
+  id: number;          // changes every play, so the browser knows a new one arrived
+  kind: ResultKind;
+  head: string;        // "TOUCHDOWN!"
+  sub: string;         // "+12 YARDS", the team name…
+  tier: 0 | 1 | 2;     // how big a deal: 2 = touchdowns, picks, sacks, safeties
+  team: Team;          // whose moment it is (colours)
+  late: boolean;       // a late hit landed after the whistle
+  z: number;           // where it happened (for effects)
+}
 
 export interface Hud {
   score: [number, number];
@@ -163,7 +187,9 @@ export interface Hud {
   kick: { kind: KickKind; mine: boolean } | null;
   msg: string;
   banner: string;       // big centre text between quarters / at the end
+  result: PlayResult | null; // after the whistle: what just happened
   turbo: number;        // controlled player's stamina 0..1
+  winded: boolean;      // he ran it dry: no turbo until it's partly back
   playClock: number | null; // seconds left to snap (or kick) before delay of game; null = not your snap
   prompt: Prompt;
 }
@@ -187,8 +213,9 @@ export interface SnapMsg {
   /** The ball carrier, or -1. */
   bh: number;
   /** Your steered player, for prediction: x, z, vx, vz, top speed, stamina, free (1 = plain running,
-   *  2 = winding up a throw (no turbo), 0 = mid-move / down, don't predict). Null when you're not steering anyone. */
-  me: [number, number, number, number, number, number, number] | null;
+   *  2 = winding up a throw (no turbo), 0 = mid-move / down, don't predict), winded (1/0), seconds since turbo.
+   *  Null when you're not steering anyone. */
+  me: [number, number, number, number, number, number, number, number, number] | null;
   /** The last input (seq) the server had applied when it made this snapshot. Set by the room. */
   ack: number;
 }

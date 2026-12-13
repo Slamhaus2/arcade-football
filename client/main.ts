@@ -5,7 +5,9 @@ import { ANIMS, type Anim, type ClientMsg, type InitMsg, type LobbyMsg, type Ser
 import { END_Z, TICK_HZ } from '../shared/constants';
 import { buildLines, buildStadium } from './field';
 import { device, pollInput, setPrompt, takeKickTaps, takeMenuKeys, takeStart, type FrameInput } from './input';
-import { joinLink, onMenu, renderLobby, setError, setRejoin, showMenu, type MenuAct } from './lobby';
+import { TEAM_NAMES } from '../shared/constants';
+import { setTeamNames } from './teams';
+import { joinLink, onMenu, renderLobby, savedTeamName, setError, setRejoin, showMenu, type MenuAct } from './lobby';
 import { nextInput, predict } from './predict';
 import { meterAim, updateKickMeter } from './kickmeter';
 import { updatePlaycall } from './playcall';
@@ -13,6 +15,7 @@ import { loadPlayerModel, PlayerView } from './players';
 import { crowdExcitement, sfx, updateCrowd } from './sound';
 import { lambert, pixelTexture, RENDER_HEIGHT, setSnapGrid } from './ps1';
 import { renderHud } from './hud';
+import { buildEffects } from './effects';
 
 const INTERP_DELAY = 100; // ms we draw everyone else behind the server, so motion stays smooth through network jitter
 const TICK_MS = 1000 / TICK_HZ;
@@ -38,6 +41,7 @@ resize();
 
 const stadium = buildStadium(scene);
 const lines = buildLines(scene);
+const effects = buildEffects(scene, lines.first);
 
 // ball: a low-poly brown ellipsoid
 const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 4), lambert(0x7a3f1d));
@@ -151,6 +155,12 @@ function connect() {
 async function onMessage(msg: ServerMsg) {
   switch (msg.t) {
     case 'lobby': {
+      // online: put this browser's team name on our side once, when we sit down
+      if (msg.mode === 'versus' && !msg.started && !nameSent && msg.you !== null) {
+        nameSent = true;
+        const name = savedTeamName();
+        if (name) send({ t: 'name', name });
+      }
       lobby = msg;
       saveSession({ code: msg.code, token: msg.token });
       want = { t: 'join', code: msg.code, token: msg.token };
@@ -178,9 +188,15 @@ async function onMessage(msg: ServerMsg) {
   }
 }
 
+/** Show these team names everywhere: HUD, end zones, wall pads, scoreboards. */
+function applyNames(names: readonly [string, string]) {
+  if (setTeamNames(names)) stadium.setNames();
+}
+
 async function onInit(msg: InitMsg) {
   const gltf = await modelPromise;
   clearGame();
+  applyNames(msg.names);
   views = msg.roster.map((r) => {
     const v = new PlayerView(gltf, r.team, r.id, r.num);
     scene.add(v.root);
@@ -193,6 +209,7 @@ async function onInit(msg: InitMsg) {
 }
 
 function clearGame() {
+  effects.reset();
   for (const v of views) scene.remove(v.root);
   views = [];
   snaps.length = 0;
@@ -201,9 +218,14 @@ function clearGame() {
   document.body.classList.remove('ingame');
 }
 
+let nameSent = false; // this lobby has had our saved team name
+
 function backToTitle() {
   clearGame();
   lobby = null;
+  nameSent = false;
+  applyNames(TEAM_NAMES);
+  stadium.setBoard(null);
   history.replaceState(null, '', location.pathname);
   document.getElementById('notice')!.textContent = '';
   document.getElementById('roomtag')!.textContent = '';
@@ -257,6 +279,9 @@ onMenu((act: MenuAct, code?: string) => {
       want = null;
       saveSession(null);
       backToTitle();
+      break;
+    case 'name':
+      send({ t: 'name', name: code ?? '' });
       break;
     case 'stay':
       showMenu(null);
@@ -367,8 +392,8 @@ function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (inGame && takeStart()) {
-    // against the computer the game (and the clock) stops; online it can't
-    document.getElementById('quittitle')!.textContent = lobby?.mode === 'cpu' ? 'PAUSED' : 'LEAVE THIS GAME?';
+    // the game and the clock stop, online too (the other player sees who paused)
+    document.getElementById('quittitle')!.textContent = 'PAUSED';
     showMenu('quit');
     send({ t: 'pause', on: true });
   }
@@ -388,6 +413,8 @@ function frame(now: number) {
   updateCrowd(dt, a.phase === 'live');
   stadium.update(dt, crowdExcitement());
   stadium.setBoard(a.hud.score, a.hud.quarter, a.hud.clock);
+  effects.show(a.hud.result);
+  effects.update(dt);
   setPrompt(latest.hud.prompt);
   const dir = b.hud.camDir;
   const dev = device();
@@ -517,7 +544,9 @@ function frame(now: number) {
   }
 
   renderHud(latest, dev);
+  camera.position.add(effects.shakeOffset);
   renderer.render(scene, camera);
+  camera.position.sub(effects.shakeOffset);
 }
 
 // dev builds only: lets the headless test driver look at the camera and the last snapshot

@@ -65,6 +65,9 @@ html, body {
 #turbo { bottom: 16px; right: 16px; display: none; align-items: center; gap: 10px; font-size: 14px; }
 #turbo .bar { width: 120px; height: 12px; background: #222; border: 2px solid #000; }
 #turbofill { height: 100%; width: 100%; background: #59e05b; }
+#turbo.winded #turbofill { background: #e0473a; }
+#turbo.winded span { color: #ff8f86; animation: blink 0.4s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0.3; } }
 
 /* kick meter: bottom centre, under the kicker */
 #kickmeter {
@@ -86,6 +89,41 @@ html, body {
   text-shadow: 4px 4px 0 #000, -2px -2px 0 #000;
   background: rgba(0, 0, 20, 0.35);
 }
+
+/* after the whistle: what just happened, big, in the upper part of the screen (the play is dead by now) */
+#splash {
+  position: absolute; left: 0; right: 0; top: 17%;
+  display: none; flex-direction: column; align-items: center; gap: 6px;
+  pointer-events: none; text-align: center;
+  --team: #8f1f18;
+}
+#splash .head {
+  font-size: 34px; color: #ffe36b; letter-spacing: 2px;
+  text-shadow: 3px 3px 0 #000, -2px -2px 0 #000;
+}
+#splash .sub { font-size: 20px; color: #f4f0e6; text-shadow: 2px 2px 0 #000; }
+#splash .late { font-size: 22px; color: #ff6b5b; text-shadow: 2px 2px 0 #000; animation: blink 0.3s steps(1) infinite; }
+#splash.tier1 .head { font-size: 52px; }
+#splash.tier2 .head {
+  font-size: 84px; letter-spacing: 4px;
+  text-shadow: 5px 5px 0 var(--team), 9px 9px 0 #000, -3px -3px 0 #000;
+}
+#splash.tier2 .sub { font-size: 26px; }
+#splash.td .head, #splash.kickgood .head { color: #fff3a0; }
+#splash.sack .head, #splash.pick .head { color: #ffffff; }
+#splash.kickmiss .head, #splash.downs .head { color: #ff8f86; }
+#splash.first .head { color: #ffe03b; }
+/* it slams in big and settles, in chunky steps */
+#splash.pop .head { animation: slam 0.35s steps(5) both; }
+#splash.tier2.pop .head { animation: slam 0.35s steps(5) both, wobble 0.5s steps(4) 0.35s 3; }
+#splash.pop .sub { animation: rise 0.3s steps(4) 0.25s both; }
+@keyframes slam { from { transform: scale(2.6); opacity: 0; } 60% { opacity: 1; } to { transform: scale(1); } }
+@keyframes wobble { 25% { transform: rotate(-2deg) scale(1.04); } 75% { transform: rotate(2deg) scale(1.04); } }
+@keyframes rise { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+body.splash #msg { visibility: hidden; }
+#flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+#flash.go { animation: flash 0.45s steps(4) both; }
+@keyframes flash { from { opacity: 0.75; } to { opacity: 0; } }
 
 /* play calling */
 #playcall {
@@ -189,6 +227,15 @@ html, body {
 #menu .side.t0 .name { color: #ff8f86; }
 #menu .side.t1 .name { color: #9db6ff; }
 #menu .side .who { font-size: 14px; }
+#menu .teamname {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 12px 22px 14px; background: rgba(5, 8, 28, 0.82); border: 3px solid #e8c547;
+}
+#menu .teamname label { font-size: 22px; color: #e8c547; text-shadow: 2px 2px 0 #000; letter-spacing: 2px; }
+#menu .teamname input { width: 320px; font-size: 30px; border-color: #e8c547; }
+#menu .teamname input::placeholder { color: #5a6290; letter-spacing: 3px; font-size: 22px; }
+#menu .teamname input:placeholder-shown { animation: nudge 0.8s steps(1) infinite; }
+@keyframes nudge { 50% { border-color: #59e05b; } }
 #menu .side.mine { border-color: #59e05b; }
 
 /* the in-game panels only show in a game */

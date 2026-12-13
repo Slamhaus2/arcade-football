@@ -1,10 +1,11 @@
 // The title menu, the online lobby and the "leave this game?" screen.
 // Mouse, keyboard (arrows + Enter) or gamepad (stick / D-pad + A, B to back out).
 
+import { cleanTeamName } from '../shared/constants';
 import type { LobbyMsg } from '../shared/types';
 import { isMuted, poke, sfx, toggleMute } from './sound';
 
-export type MenuAct = 'cpu' | 'versus' | 'join' | 'rejoin' | 'copy' | 'side0' | 'side1' | 'ready' | 'leave' | 'stay';
+export type MenuAct = 'cpu' | 'versus' | 'join' | 'rejoin' | 'copy' | 'side0' | 'side1' | 'ready' | 'leave' | 'stay' | 'name';
 type Screen = 'home' | 'lobby' | 'quit';
 
 const menu = document.getElementById('menu')!;
@@ -14,6 +15,15 @@ const screens: Record<Screen, HTMLElement> = {
   quit: document.getElementById('quit')!,
 };
 const codeInput = document.getElementById('code') as HTMLInputElement;
+const nameInput = document.getElementById('teamname') as HTMLInputElement;
+const NAME_KEY = 'arcade-football-team-name';
+
+/** The team name this browser last used online ('' = none). */
+export function savedTeamName(): string {
+  try { return cleanTeamName(localStorage.getItem(NAME_KEY)).trim(); } catch { return ''; }
+}
+nameInput.value = savedTeamName();
+let namedFor = ''; // the room whose lobby last got the name box focused
 const soundBtn = document.getElementById('soundbtn')!;
 const soundLabel = () => { soundBtn.textContent = `SOUND: ${isMuted() ? 'OFF' : 'ON'}`; };
 soundLabel();
@@ -58,7 +68,13 @@ export function renderLobby(l: LobbyMsg) {
       : s.state === 'open' ? 'OPEN · CLICK TO SWITCH' : s.state === 'away' ? 'FRIEND · RECONNECTING'
       : s.ready ? 'FRIEND · READY' : 'FRIEND';
     el.disabled = s.state !== 'open';
+    el.querySelector('.name')!.textContent = l.names[t];
   });
+  // a new lobby: put the cursor straight in the name box
+  if (!l.started && l.code !== namedFor) {
+    namedFor = l.code;
+    setTimeout(() => { if (current === 'lobby') nameInput.focus(); }, 50);
+  }
   const me = l.you !== null ? l.seats[l.you] : null;
   document.getElementById('readybtn')!.textContent = me?.ready ? 'NOT READY' : 'READY';
   const other = l.you !== null ? l.seats[l.you === 0 ? 1 : 0] : null;
@@ -83,7 +99,8 @@ function buttons(): HTMLButtonElement[] {
 function highlight() {
   const list = buttons();
   if (list.length) focus = Math.max(0, Math.min(focus, list.length - 1));
-  list.forEach((b, i) => b.classList.toggle('focus', i === focus && document.activeElement !== codeInput));
+  const typing = document.activeElement === codeInput || document.activeElement === nameInput;
+  list.forEach((b, i) => b.classList.toggle('focus', i === focus && !typing));
 }
 
 function fire(act: MenuAct) {
@@ -102,6 +119,14 @@ menu.addEventListener('click', (e) => {
   fire(b.dataset.act as MenuAct);
 });
 codeInput.addEventListener('input', () => { codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z]/g, ''); });
+nameInput.addEventListener('input', () => {
+  nameInput.value = cleanTeamName(nameInput.value);
+  const name = nameInput.value.trim();
+  try { localStorage.setItem(NAME_KEY, name); } catch { /* private mode */ }
+  handler('name', name);
+});
+nameInput.addEventListener('focus', highlight);
+nameInput.addEventListener('blur', highlight);
 
 window.addEventListener('keydown', (e) => {
   if (!current) return;
@@ -109,6 +134,10 @@ window.addEventListener('keydown', (e) => {
   if (document.activeElement === codeInput) {
     if (e.key === 'Enter') fire('join');
     if (e.key === 'Escape' || e.key === 'ArrowDown' || e.key === 'ArrowUp') codeInput.blur();
+    return;
+  }
+  if (document.activeElement === nameInput) {
+    if (e.key === 'Enter' || e.key === 'Escape' || e.key === 'ArrowDown' || e.key === 'ArrowUp') nameInput.blur();
     return;
   }
   const list = buttons();

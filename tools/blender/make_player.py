@@ -280,6 +280,9 @@ def arms_relaxed():
 
 # ---------------------------------------------------------------- poses
 IDLE = {**arms_relaxed(), "spine": {"pitch": 4}}
+IDLE_BREATH = {"upperarm.L": {"roll": -11}, "upperarm.R": {"roll": 11},
+               "forearm.L": {"pitch": -18}, "forearm.R": {"pitch": -18},
+               "spine": {"pitch": 1}, "head": {"pitch": 4}}
 
 # Upright "ready" crouch (QB in shotgun, receivers, DBs)
 READY = {
@@ -290,6 +293,15 @@ READY = {
     "thigh.R": {"pitch": -30}, "shin.R": {"pitch": 45},
     "upperarm.L": {"pitch": -25, "roll": -10}, "forearm.L": {"pitch": -40},
     "upperarm.R": {"pitch": -25, "roll": 10}, "forearm.R": {"pitch": -40},
+}
+
+READY_SETTLE = {  # a small bounce on the balls of the feet
+    **READY,
+    "hips": {"loc": (0, 0.06, -0.11)},
+    "thigh.L": {"pitch": -25}, "shin.L": {"pitch": 38},
+    "thigh.R": {"pitch": -25}, "shin.R": {"pitch": 38},
+    "upperarm.L": {"pitch": -28, "roll": -10}, "forearm.L": {"pitch": -44},
+    "upperarm.R": {"pitch": -28, "roll": 10}, "forearm.R": {"pitch": -44},
 }
 
 # Three-point stance (linemen): low, back flat, right hand on the turf
@@ -303,10 +315,10 @@ STANCE = {
     "upperarm.L": {"pitch": -40, "roll": -10}, "forearm.L": {"pitch": -60},
 }
 
-RUN_A = {  # left leg forward, right arm forward
-    "spine": {"pitch": 14},
+RUN_A = {  # left leg forward, right arm forward; hips and shoulders twist against each other
+    "spine": {"pitch": 14, "yaw": 12},
     "head": {"pitch": -10},
-    "hips": {"loc": (0, 0, -0.03)},
+    "hips": {"yaw": -5, "loc": (0, 0, -0.03)},
     "thigh.L": {"pitch": -45}, "shin.L": {"pitch": 30},
     "thigh.R": {"pitch": 30}, "shin.R": {"pitch": 70},
     "upperarm.R": {"pitch": -45, "roll": 8}, "forearm.R": {"pitch": -80},
@@ -341,13 +353,85 @@ THROW_FOLLOW = {
     "upperarm.L": {"pitch": 30, "roll": -15}, "forearm.L": {"pitch": -50},
 }
 
-CATCH = {
-    "spine": {"pitch": -5},
-    "head": {"pitch": 15},
-    "upperarm.L": {"pitch": -160, "roll": -10}, "forearm.L": {"pitch": -15},
-    "upperarm.R": {"pitch": -160, "roll": 10}, "forearm.R": {"pitch": -15},
-    "thigh.L": {"pitch": -20}, "shin.L": {"pitch": 30},
+# Catching. Arms raised past horizontal: a NEGATIVE roll on the left arm brings the hand in
+# toward the middle (the opposite of a hanging arm).
+LIGHT_KNEES = {
+    "hips": {"loc": (0, 0.03, -0.07)},
+    "thigh.L": {"pitch": -18}, "shin.L": {"pitch": 30},
+    "thigh.R": {"pitch": -14}, "shin.R": {"pitch": 26},
 }
+REACH_START = {
+    **LIGHT_KNEES,
+    "spine": {"pitch": 10},
+    "head": {"pitch": -12},
+    "upperarm.L": {"pitch": -60, "roll": 6}, "forearm.L": {"pitch": -45},
+    "upperarm.R": {"pitch": -60, "roll": -6}, "forearm.R": {"pitch": -45},
+}
+REACH = {  # hands up and out in front of the face, thumbs together
+    **LIGHT_KNEES,
+    "spine": {"pitch": 6},
+    "head": {"pitch": -20},
+    "upperarm.L": {"pitch": -106, "roll": -28}, "forearm.L": {"pitch": -28},
+    "upperarm.R": {"pitch": -106, "roll": 28}, "forearm.R": {"pitch": -28},
+}
+SNAG = {  # the ball hits his hands: elbows give a little, knees soak it up
+    "hips": {"loc": (0, 0.04, -0.12)},
+    "thigh.L": {"pitch": -26}, "shin.L": {"pitch": 42},
+    "thigh.R": {"pitch": -20}, "shin.R": {"pitch": 36},
+    "spine": {"pitch": 14},
+    "head": {"pitch": -8},
+    "upperarm.L": {"pitch": -94, "roll": -24}, "forearm.L": {"pitch": -45},
+    "upperarm.R": {"pitch": -94, "roll": 24}, "forearm.R": {"pitch": -45},
+}
+GATHER = {  # pulled into the chest, hunched over it
+    "hips": {"loc": (0, 0.04, -0.10)},
+    "thigh.L": {"pitch": -24}, "shin.L": {"pitch": 38},
+    "thigh.R": {"pitch": -18}, "shin.R": {"pitch": 32},
+    "spine": {"pitch": 20},
+    "head": {"pitch": 5},
+    "upperarm.L": {"pitch": -30, "roll": 12}, "forearm.L": {"pitch": -115},
+    "upperarm.R": {"pitch": -30, "roll": -12}, "forearm.R": {"pitch": -115},
+}
+# the ball tucked high and tight under the right arm, the left hand covering it
+TUCK_R = {"upperarm.R": {"pitch": -12, "roll": 4}, "forearm.R": {"pitch": -100, "yaw": 25}}
+TUCK = {
+    **LIGHT_KNEES,
+    "spine": {"pitch": 12},
+    "head": {"pitch": -8},
+    **TUCK_R,
+    "upperarm.L": {"pitch": -35, "roll": 22}, "forearm.L": {"pitch": -95},
+}
+
+
+def carry(pose):
+    """A running pose with the ball tucked away: the right arm stops pumping."""
+    out = dict(pose)
+    out.update(TUCK_R)
+    return out
+
+
+# Going up for the ball ("play the ball"): load, jump with both hands high, land
+LEAP_LOAD = {
+    "hips": {"loc": (0, 0.05, -0.22)},
+    "spine": {"pitch": 24},
+    "head": {"pitch": -15},
+    "thigh.L": {"pitch": -50}, "shin.L": {"pitch": 75},
+    "thigh.R": {"pitch": -45}, "shin.R": {"pitch": 70},
+    "upperarm.L": {"pitch": 35, "roll": -8}, "forearm.L": {"pitch": -20},
+    "upperarm.R": {"pitch": 35, "roll": 8}, "forearm.R": {"pitch": -20},
+}
+LEAP_UP = {
+    "hips": {"loc": (0, 0, 0.38)},
+    "spine": {"pitch": -4},
+    "head": {"pitch": -30},
+    "thigh.L": {"pitch": -45}, "shin.L": {"pitch": 75},
+    "thigh.R": {"pitch": -8}, "shin.R": {"pitch": 35},
+    "upperarm.L": {"pitch": -168, "roll": -6}, "forearm.L": {"pitch": -12},
+    "upperarm.R": {"pitch": -168, "roll": 6}, "forearm.R": {"pitch": -12},
+}
+LEAP_LAND = {**GATHER, "hips": {"loc": (0, 0.04, -0.2)},
+             "thigh.L": {"pitch": -45}, "shin.L": {"pitch": 70},
+             "thigh.R": {"pitch": -38}, "shin.R": {"pitch": 62}}
 
 BLOCK = {
     "hips": {"loc": (0, 0.05, -0.15)},
@@ -357,6 +441,24 @@ BLOCK = {
     "thigh.R": {"pitch": 10}, "shin.R": {"pitch": 30},
     "upperarm.L": {"pitch": -75, "roll": 10}, "forearm.L": {"pitch": -30},
     "upperarm.R": {"pitch": -75, "roll": -10}, "forearm.R": {"pitch": -30},
+}
+
+BLOCK_B = {  # the other foot driving, hands punching again
+    **BLOCK,
+    "hips": {"loc": (0, 0.05, -0.13)},
+    "thigh.L": {"pitch": 10}, "shin.L": {"pitch": 30},
+    "thigh.R": {"pitch": -45}, "shin.R": {"pitch": 50},
+    "upperarm.L": {"pitch": -85, "roll": 10}, "forearm.L": {"pitch": -15},
+    "upperarm.R": {"pitch": -65, "roll": -10}, "forearm.R": {"pitch": -45},
+}
+
+DIVE_LAUNCH = {  # pushing off, already reaching
+    "hips": {"pitch": 35, "loc": (0, -0.12, -0.2)},
+    "head": {"pitch": -35},
+    "thigh.L": {"pitch": -50}, "shin.L": {"pitch": 60},
+    "thigh.R": {"pitch": 30}, "shin.R": {"pitch": 15},
+    "upperarm.L": {"pitch": -130, "roll": -12}, "forearm.L": {"pitch": -15},
+    "upperarm.R": {"pitch": -130, "roll": 12}, "forearm.R": {"pitch": -15},
 }
 
 # Diving tackle: body nearly flat, arms reaching forward
@@ -464,9 +566,9 @@ KICK_FOLLOW = {
 
 # Sprint (turbo): leaning harder, longer strides, arms pumping
 SPRINT_A = {
-    "spine": {"pitch": 26},
-    "head": {"pitch": -22},
-    "hips": {"loc": (0, -0.02, -0.06)},
+    "spine": {"pitch": 26, "yaw": 14},
+    "head": {"pitch": -22, "yaw": -8},
+    "hips": {"yaw": -6, "loc": (0, -0.02, -0.06)},
     "thigh.L": {"pitch": -65}, "shin.L": {"pitch": 40},
     "thigh.R": {"pitch": 40}, "shin.R": {"pitch": 85},
     "upperarm.R": {"pitch": -65, "roll": 8}, "forearm.R": {"pitch": -85},
@@ -538,18 +640,118 @@ HAND_OUT = {
     "upperarm.L": {"pitch": -60, "roll": 15}, "forearm.L": {"pitch": -30},
 }
 
+# ---------------------------------------------------------------- celebrations (after the whistle)
+# Arms raised past horizontal: +roll on the left arm swings it OUT (the opposite of a hanging arm).
+ARMS_V = {  # both arms up in a V
+    "upperarm.L": {"pitch": -165, "roll": 22}, "forearm.L": {"pitch": -8},
+    "upperarm.R": {"pitch": -165, "roll": -22}, "forearm.R": {"pitch": -8},
+}
+# Spike: ball cocked high in the right hand, slammed into the turf, then both arms up
+SPIKE_UP = {
+    **LIGHT_KNEES,
+    "spine": {"pitch": -8, "yaw": 15},
+    "head": {"pitch": -10},
+    "upperarm.R": {"pitch": -175, "roll": -5}, "forearm.R": {"pitch": -30},
+    "upperarm.L": {"pitch": -40, "roll": -30}, "forearm.L": {"pitch": -20},
+}
+SPIKE_SLAM = {
+    "hips": {"loc": (0, 0.05, -0.2)},
+    "thigh.L": {"pitch": -55}, "shin.L": {"pitch": 60},
+    "thigh.R": {"pitch": 15}, "shin.R": {"pitch": 35},
+    "spine": {"pitch": 45, "yaw": -10},
+    "head": {"pitch": -30},
+    "upperarm.R": {"pitch": -15, "roll": 5}, "forearm.R": {"pitch": -5},
+    "upperarm.L": {"pitch": 40, "roll": -25}, "forearm.L": {"pitch": -30},
+}
+SPIKE_SHOUT = {
+    "hips": {"loc": (0, 0, -0.04)},
+    "thigh.L": {"pitch": -10, "roll": -10}, "thigh.R": {"pitch": -10, "roll": 10},
+    "shin.L": {"pitch": 15}, "shin.R": {"pitch": 15},
+    "spine": {"pitch": -14},
+    "head": {"pitch": -28},
+    **ARMS_V,
+}
+# Jump: hop up and down, arms up
+HOP_LOAD = {
+    "hips": {"loc": (0, 0.04, -0.16)},
+    "spine": {"pitch": 14},
+    "head": {"pitch": -15},
+    "thigh.L": {"pitch": -40}, "shin.L": {"pitch": 60},
+    "thigh.R": {"pitch": -40}, "shin.R": {"pitch": 60},
+    "upperarm.L": {"pitch": -120, "roll": 30}, "forearm.L": {"pitch": -30},
+    "upperarm.R": {"pitch": -120, "roll": -30}, "forearm.R": {"pitch": -30},
+}
+HOP_UP = {
+    "hips": {"loc": (0, 0, 0.3)},
+    "spine": {"pitch": -6},
+    "head": {"pitch": -25},
+    "thigh.L": {"pitch": -25}, "shin.L": {"pitch": 55},
+    "thigh.R": {"pitch": -10}, "shin.R": {"pitch": 40},
+    **ARMS_V,
+}
+# Flex: double biceps, chest out, rocking side to side
+FLEX = {
+    "hips": {"loc": (0, 0, -0.08)},
+    "thigh.L": {"pitch": -15, "roll": -14}, "shin.L": {"pitch": 25},
+    "thigh.R": {"pitch": -15, "roll": 14}, "shin.R": {"pitch": 25},
+    "spine": {"pitch": -10},
+    "head": {"pitch": -20},
+    "upperarm.L": {"roll": -88}, "forearm.L": {"roll": -95},
+    "upperarm.R": {"roll": 88}, "forearm.R": {"roll": 95},
+}
+FLEX_B = {
+    **FLEX,
+    "hips": {"loc": (0, 0, -0.12)},
+    "spine": {"pitch": 8, "yaw": 12},
+    "head": {"pitch": -5, "yaw": -10},
+    "upperarm.L": {"roll": -78, "pitch": -15}, "forearm.L": {"roll": -110},
+    "upperarm.R": {"roll": 78, "pitch": -15}, "forearm.R": {"roll": 110},
+}
+# Point: the first-down signal, right arm thrust downfield
+POINT = {
+    "hips": {"loc": (0, 0, -0.04)},
+    "thigh.L": {"pitch": -25}, "shin.L": {"pitch": 20},
+    "thigh.R": {"pitch": 10}, "shin.R": {"pitch": 10},
+    "spine": {"pitch": 6, "yaw": 20},
+    "head": {"pitch": -8, "yaw": -15},
+    "upperarm.R": {"pitch": -95, "roll": 8}, "forearm.R": {"pitch": -3},
+    "upperarm.L": {"pitch": 20, "roll": -15}, "forearm.L": {"pitch": -40},
+}
+POINT_PULL = {
+    **POINT,
+    "spine": {"pitch": 10, "yaw": 5},
+    "upperarm.R": {"pitch": -60, "roll": 8}, "forearm.R": {"pitch": -70},
+}
+# Dejected: hands on the helmet, head down
+DEJECTED = {
+    "hips": {"loc": (0, 0, -0.02)},
+    "spine": {"pitch": 10},
+    "head": {"pitch": 28},
+    "upperarm.L": {"roll": -125, "pitch": -15}, "forearm.L": {"roll": -115},
+    "upperarm.R": {"roll": 125, "pitch": -15}, "forearm.R": {"roll": 115},
+}
+DEJECTED_B = {
+    **DEJECTED,
+    "spine": {"pitch": 16, "yaw": 8},
+    "head": {"pitch": 38, "yaw": -6},
+}
+
 # action name: list of (frame, pose)
 ACTIONS = {
-    "Idle": [(1, IDLE), (24, IDLE)],
-    "Ready": [(1, READY), (24, READY)],
+    "Idle": [(1, IDLE), (13, IDLE_BREATH), (25, IDLE)],
+    "Ready": [(1, READY), (7, READY_SETTLE), (13, READY)],
     "Stance": [(1, STANCE), (24, STANCE)],
     "Run": [(1, RUN_A), (5, RUN_PASS), (9, mirror(RUN_A)), (13, mirror(RUN_PASS)), (17, RUN_A)],
     "Throw": [(1, WINDUP), (3, THROW_RELEASE), (8, THROW_FOLLOW), (12, THROW_FOLLOW)],
     "Windup": [(1, THROW_COCK), (5, WINDUP), (10, WINDUP)],
     "Kick": [(1, KICK_PLANT), (4, KICK_PLANT), (7, KICK_STRIKE), (11, KICK_FOLLOW), (15, KICK_FOLLOW)],
-    "Catch": [(1, CATCH), (12, CATCH)],
-    "Block": [(1, BLOCK), (12, BLOCK)],
-    "Dive": [(1, DIVE), (12, DIVE)],
+    "Catch": [(1, SNAG), (3, GATHER), (6, TUCK), (12, TUCK)],
+    "Reach": [(1, REACH_START), (4, REACH), (12, REACH)],
+    "Leap": [(1, LEAP_LOAD), (4, LEAP_UP), (11, LEAP_UP), (15, LEAP_LAND), (19, READY)],
+    "Carry": [(1, carry(RUN_A)), (5, carry(RUN_PASS)), (9, carry(mirror(RUN_A))), (13, carry(mirror(RUN_PASS))), (17, carry(RUN_A))],
+    "CarrySprint": [(1, carry(SPRINT_A)), (4, carry(SPRINT_PASS)), (7, carry(mirror(SPRINT_A))), (10, carry(mirror(SPRINT_PASS))), (13, carry(SPRINT_A))],
+    "Block": [(1, BLOCK), (7, BLOCK_B), (13, BLOCK)],
+    "Dive": [(1, DIVE_LAUNCH), (4, DIVE), (12, DIVE)],
     "Down": [(1, DOWN), (12, DOWN)],
     "Juke": [(1, JUKE_PLANT), (4, JUKE_PLANT), (7, JUKE_CUT), (9, RUN_A)],
     "Spin": [(1, spin_pose(0)), (4, spin_pose(120)), (7, spin_pose(240)), (10, spin_pose(360)), (12, RUN_A)],
@@ -557,6 +759,11 @@ ACTIONS = {
     "Tackle": [(1, TACKLE_REACH), (4, TACKLE_DRIVE), (8, TACKLE_LAND), (11, TACKLE_LAND), (15, KNEEL), (21, IDLE)],
     "GetUp": [(1, DOWN), (6, SIT_UP), (12, KNEEL), (18, IDLE)],
     "Handoff": [(1, READY), (4, HAND_OUT), (9, HAND_OUT), (14, READY)],
+    "Spike": [(1, SPIKE_UP), (5, SPIKE_UP), (8, SPIKE_SLAM), (12, SPIKE_SLAM), (17, SPIKE_SHOUT), (40, SPIKE_SHOUT)],
+    "Jump": [(1, HOP_LOAD), (4, HOP_UP), (7, HOP_UP), (10, HOP_LOAD), (13, HOP_LOAD)],
+    "Flex": [(1, FLEX), (9, FLEX_B), (17, FLEX)],
+    "Point": [(1, READY), (4, POINT), (9, POINT), (12, POINT_PULL), (15, POINT), (40, POINT)],
+    "Dejected": [(1, DEJECTED), (13, DEJECTED_B), (25, DEJECTED)],
     "Knockdown": [(1, KNOCK_JOLT), (4, KNOCK_AIR), (8, DOWN), (10, {**DOWN, "head": {"pitch": 40}}), (14, DOWN)],
 }
 

@@ -8,7 +8,7 @@
 
 import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { TEAM_NAMES, TICK_HZ } from '../shared/constants';
+import { TEAM_NAMES, TICK_HZ, cleanTeamName } from '../shared/constants';
 import { Game, type Input } from '../shared/game';
 import type { ClientMsg, InitMsg, LobbyMsg, Press, RoomMode, SeatInfo, ServerMsg, Team } from '../shared/types';
 
@@ -71,16 +71,17 @@ interface Seat {
   cpu: boolean;             // the computer has taken this team over
   input: Input;
   seq: number;              // last input number received
+  paused: boolean;          // has the pause menu open: the game stops for everyone
+  name: string;             // the team name this player picked ('' = the default)
 }
 
-const openSeat = (): Seat => ({ token: '', conn: null, ready: false, awaySince: null, cpu: false, input: idleInput(), seq: 0 });
+const openSeat = (): Seat => ({ token: '', conn: null, ready: false, awaySince: null, cpu: false, input: idleInput(), seq: 0, paused: false, name: '' });
 
 export class Room {
   readonly seats: [Seat, Seat] = [openSeat(), openSeat()];
   game: Game | null = null;
   lastActive = Date.now();
   private timer: NodeJS.Timeout | null = null;
-  private paused = false; // the player has the leave screen open (computer games only)
   private notice = '';
   private noticeUntil = 0;
 
@@ -112,7 +113,7 @@ export class Room {
     const s = this.seats[t];
     s.conn = conn;
     s.awaySince = null;
-    this.paused = false; // a refresh closes the leave screen, so don't stay stuck
+    s.paused = false; // a refresh closes the pause menu, so don't stay stuck
     s.input = idleInput();
     conn.room = this;
     conn.team = t;
@@ -120,7 +121,7 @@ export class Room {
     if (this.game && s.cpu) {
       s.cpu = false;
       this.game.setHuman(t, true);
-      this.flash(`${TEAM_NAMES[t]} IS BACK`);
+      this.flash(`${this.teamName(t)} IS BACK`);
     }
     if (this.game) this.sendInit(conn, t);       // back into a game already under way
     else if (this.mode === 'cpu') this.start();  // a game against the computer starts right away
@@ -136,6 +137,7 @@ export class Room {
     s.conn = null;
     s.awaySince = Date.now();
     s.ready = false;
+    s.paused = false;
     s.input = idleInput();
     this.broadcastLobby();
     this.updateNotice();
@@ -151,7 +153,7 @@ export class Room {
     if (this.game) {
       this.game.setHuman(t, false);
       this.seats[t] = { ...openSeat(), cpu: true };
-      this.flash(`${TEAM_NAMES[t]} LEFT  ·  THE COMPUTER TAKES OVER`);
+      this.flash(`${this.teamName(t)} LEFT  ·  THE COMPUTER TAKES OVER`);
     } else {
       this.seats[t] = openSeat();
     }
@@ -199,7 +201,16 @@ export class Room {
         this.broadcastLobby();
         break;
       case 'pause':
-        if (this.mode === 'cpu') this.paused = !!msg.on;
+        // either player can stop the game (and the clock); it carries on when nobody's paused
+        if (!this.game || s.paused === !!msg.on) return;
+        s.paused = !!msg.on;
+        this.updateNotice();
+        break;
+      case 'name':
+        // online games only, and fixed once the game has started
+        if (this.game || this.mode !== 'versus') return;
+        s.name = cleanTeamName(msg.name).trim();
+        this.broadcastLobby();
         break;
       case 'leave':
         this.leave(conn);
@@ -208,13 +219,13 @@ export class Room {
   }
 
   private start() {
-    this.game = new Game([true, this.mode === 'versus']);
+    this.game = new Game([true, this.mode === 'versus'], this.names());
     this.seats.forEach((s, t) => { if (s.conn) this.sendInit(s.conn, t as Team); });
     this.timer = setInterval(() => this.tick(), 1000 / TICK_HZ);
   }
 
   private sendInit(conn: Conn, t: Team) {
-    const init: InitMsg = { t: 'init', you: t, roster: this.game!.roster() };
+    const init: InitMsg = { t: 'init', you: t, roster: this.game!.roster(), names: this.game!.names };
     conn.send(init);
   }
 
@@ -232,12 +243,16 @@ export class Room {
       if (this.mode === 'versus' && s.awaySince !== null && now - s.awaySince > RECONNECT_SECS * 1000) {
         s.cpu = true;
         g.setHuman(t, false);
-        this.flash(`${TEAM_NAMES[t]} DIDN'T COME BACK  ·  THE COMPUTER TAKES OVER`);
+        this.flash(`${this.teamName(t)} DIDN'T COME BACK  ·  THE COMPUTER TAKES OVER`);
         this.broadcastLobby();
       }
     }
     this.updateNotice();
-    if (this.waitingFor().length || this.paused) return; // paused
+    if (this.waitingFor().length || this.seats.some((s) => s.paused)) {
+      // stopped: drop button presses made meanwhile so they don't all fire on resume
+      for (const s of this.seats) { s.input.press.clear(); s.input.call = null; s.input.kick = null; }
+      return;
+    }
 
     g.step(this.seats.map((s, t) => (g.humans[t] ? s.input : null)));
     for (const [t, s] of this.seats.entries()) {
@@ -252,6 +267,16 @@ export class Room {
   }
 
   // ---------------------------------------------------------------- what the players see
+
+  /** The names as shown: fixed when the game starts, otherwise what each seat picked. */
+  private names(): [string, string] {
+    if (this.game) return this.game.names;
+    return [0, 1].map((t) => (this.mode === 'versus' && this.seats[t].name) || TEAM_NAMES[t]) as [string, string];
+  }
+
+  private teamName(t: Team) {
+    return this.names()[t];
+  }
 
   private flash(text: string) {
     this.notice = text;
@@ -269,8 +294,11 @@ export class Room {
       const since = this.seats[t].awaySince ?? Date.now();
       const left = Math.max(0, Math.ceil(RECONNECT_SECS - (Date.now() - since) / 1000));
       text = this.mode === 'versus'
-        ? `${TEAM_NAMES[t]} DISCONNECTED  ·  WAITING ${left}s`
+        ? `${this.teamName(t)} DISCONNECTED  ·  WAITING ${left}s`
         : 'PAUSED';
+    } else if (this.game) {
+      const who = ([0, 1] as Team[]).filter((t) => this.seats[t].paused);
+      if (who.length) text = this.mode === 'versus' ? `${this.teamName(who[0])} PAUSED THE GAME` : 'PAUSED';
     }
     if (text !== this.notice) {
       this.notice = text;
@@ -291,7 +319,7 @@ export class Room {
         you: i === t,
       })) as [SeatInfo, SeatInfo];
       if (this.mode === 'cpu') seats[1] = { state: 'cpu', ready: true, you: false };
-      const msg: LobbyMsg = { t: 'lobby', code: this.code, mode: this.mode, token: s.token, you: t as Team, seats, started: this.started };
+      const msg: LobbyMsg = { t: 'lobby', code: this.code, mode: this.mode, token: s.token, you: t as Team, seats, names: this.names(), started: this.started };
       s.conn.send(msg);
     }
   }

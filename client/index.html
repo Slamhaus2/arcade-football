@@ -16,9 +16,11 @@
       <div id="mycall" class="panel"></div>
       <div id="msg"></div>
       <div id="prompt"></div>
-      <div id="turbo" class="panel"><span>TURBO</span><div class="bar"><div id="turbofill"></div></div></div>
+      <div id="turbo" class="panel"><span id="turbolabel">TURBO</span><div class="bar"><div id="turbofill"></div></div></div>
       <div id="kickmeter" class="panel"><div class="label"></div><canvas width="120" height="62"></canvas></div>
       <div id="banner"></div>
+      <div id="splash"><div class="head"></div><div class="sub"></div><div class="late">LATE HIT!</div></div>
+      <div id="flash"></div>
       <div id="playcall">
         <div class="head"><span class="title"></span><span class="clock"></span></div>
         <div class="tabs"></div>
@@ -45,6 +47,10 @@
         <div id="lobby" class="screen">
           <div class="code">GAME CODE <b id="lobbycode"></b></div>
           <div class="link"><span id="lobbylink"></span> <button class="btn" data-act="copy">COPY LINK</button></div>
+          <div class="teamname">
+            <label for="teamname">▶ NAME YOUR TEAM ◀</label>
+            <input id="teamname" maxlength="8" placeholder="TYPE A NAME" autocomplete="off" spellcheck="false" />
+          </div>
           <div class="sides">
             <button class="btn side t0" data-act="side0"><span class="name">HOME</span><span class="who"></span></button>
             <button class="btn side t1" data-act="side1"><span class="name">AWAY</span><span class="who"></span></button>
@@ -55,8 +61,8 @@
         </div>
         <div id="quit" class="screen">
           <div class="code" id="quittitle">LEAVE THIS GAME?</div>
-          <button class="btn" data-act="stay">KEEP PLAYING</button>
-          <button class="btn" data-act="leave">LEAVE</button>
+          <button class="btn" data-act="stay">RESUME</button>
+          <button class="btn" data-act="leave">LEAVE GAME</button>
         </div>
       </div>
     </div>
