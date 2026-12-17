@@ -196,5 +196,5 @@ export function buildEffects(scene: THREE.Scene, firstLine: THREE.Mesh) {
     show(null);
   }
 
-  return { update, show, reset, shakeOffset: offset };
+  return { update, show, reset, shake, shakeOffset: offset };
 }

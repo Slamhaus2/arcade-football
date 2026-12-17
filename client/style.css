@@ -125,6 +125,27 @@ body.splash #msg { visibility: hidden; }
 #flash.go { animation: flash 0.45s steps(4) both; }
 @keyframes flash { from { opacity: 0.75; } to { opacity: 0; } }
 
+/* after a touchdown: extra point or go for two */
+#trypick {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: rgba(0, 4, 24, 0.55);
+}
+#trypick .title { font-size: 28px; color: #e8c547; text-shadow: 3px 3px 0 #000; }
+#trypick .opts { display: flex; gap: 18px; }
+#trypick .opt {
+  padding: 18px 26px; font-size: 22px; color: #dfe4ff; text-shadow: 2px 2px 0 #000;
+  background: rgba(8, 12, 40, 0.9); border: 3px solid #444a70; box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.6);
+}
+#trypick .opt.sel { border-color: #e8c547; color: #e8c547; }
+#trypick .opt.chosen { border-color: #59e05b; color: #59e05b; }
+#trypick .help { font-size: 15px; color: #dfe4ff; text-shadow: 2px 2px 0 #000; }
+
 /* play calling */
 #playcall {
   position: absolute;
@@ -133,10 +154,12 @@ body.splash #msg { visibility: hidden; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 10px;
   background: rgba(0, 4, 24, 0.55);
 }
-#playcall .head { display: flex; gap: 40px; font-size: 26px; text-shadow: 3px 3px 0 #000; }
+#playcall .head { display: flex; gap: 28px; align-items: baseline; font-size: 24px; text-shadow: 3px 3px 0 #000; }
+#playcall .head .score { font-size: 16px; color: #dfe4ff; }
+body.calling #board, body.calling #mycall { display: none; }
 #playcall .clock { color: #e8c547; min-width: 2ch; text-align: right; }
 #playcall .tabs { display: flex; gap: 10px; }
 #playcall .tabs span {
@@ -151,13 +174,86 @@ body.splash #msg { visibility: hidden; }
   padding: 6px;
   box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.6);
 }
-#playcall .card canvas { display: block; width: min(240px, 19vw); aspect-ratio: 120 / 84; height: auto; image-rendering: pixelated; }
+#playcall .card canvas { display: block; width: min(200px, 16vw, 21vh); aspect-ratio: 120 / 84; height: auto; image-rendering: pixelated; }
 #playcall .card .name { margin-top: 6px; font-size: 16px; color: #dfe4ff; }
 #playcall .card.sel { border-color: #e8c547; }
 #playcall .card.sel .name { color: #e8c547; }
 #playcall .card.chosen { border-color: #59e05b; }
 #playcall .card.chosen .name { color: #59e05b; }
 #playcall .help { font-size: 15px; color: #dfe4ff; text-shadow: 2px 2px 0 #000; }
+
+/* the shop, across the top of the play-calling screen */
+#playcall .shop {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 8px 14px 6px; background: rgba(30, 18, 4, 0.88); border: 3px solid #6b5420;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.6); margin-bottom: 4px;
+}
+#playcall.shopping .shop { border-color: #e8c547; }
+#playcall .shop .top { display: flex; gap: 24px; font-size: 20px; text-shadow: 2px 2px 0 #000; }
+#playcall .shop .label { color: #e8c547; letter-spacing: 3px; }
+#playcall .shop .cash { color: #59e05b; }
+/* two rows of section panels; the rows share column widths so the panels line up.
+   Each panel has its own colour (--sec): a header bar, a frame and a faint tint. */
+#playcall .shop .items { display: grid; grid-template-columns: auto auto; gap: 8px 10px; }
+#playcall .shop .items .row { display: contents; }
+#playcall .shop .section {
+  --sec: #e8c547; --dim: #5a4a1c;
+  display: flex; flex-direction: column;
+  background: color-mix(in srgb, var(--sec) 9%, rgba(6, 8, 26, 0.92));
+  border: 3px solid var(--dim); box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6);
+}
+#playcall .shop .section[data-sec='speed'] { --sec: #4fc3f7; --dim: #1f4d66; }
+#playcall .shop .section[data-sec='support'] { --sec: #5fd38a; --dim: #22573a; }
+#playcall .shop .section[data-sec='attack'] { --sec: #ff5a4a; --dim: #6b231d; }
+#playcall .shop .section[data-sec='tricks'] { --sec: #b48cff; --dim: #45306e; }
+#playcall .shop .section .sname {
+  align-self: flex-start; font-size: 12px; font-weight: bold; letter-spacing: 3px; color: #0b0d1c;
+  padding: 2px 14px 2px 8px; clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+#playcall .shop .section .sname { background: var(--sec); filter: brightness(0.7); }
+#playcall .shop .section .list { display: flex; gap: 6px; padding: 5px 6px 6px; }
+#playcall .shop .section.on { border-color: var(--sec); }
+#playcall .shop .section.on .sname { filter: none; }
+#playcall .item {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 6px; align-items: center;
+  width: min(152px, 11.8vw); padding: 3px 6px 3px 4px; background: rgba(8, 12, 40, 0.9); border: 3px solid #2e3356;
+}
+#playcall .item canvas { grid-row: span 2; width: min(40px, 3.2vw); height: auto; image-rendering: pixelated; }
+#playcall .item .name { font-size: 11px; color: #dfe4ff; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+#playcall .item .price { font-size: 13px; color: #59e05b; }
+#playcall .item.cant { opacity: 0.4; }
+#playcall .item.cant .price { color: #ff8f86; }
+#playcall .item.held { border-color: #59e05b; }
+#playcall .item.held .price { color: #ffe36b; }
+#playcall .item.sel { border-color: #e8c547; opacity: 1; }
+#playcall .item.sel .name { color: #e8c547; }
+#playcall:not(.shopping) .item.sel { border-color: #2e3356; }
+#playcall:not(.shopping) .item.sel .name { color: #dfe4ff; }
+#playcall .shop .blurb {
+  align-self: stretch; text-align: center; font-size: 13px; color: #f4f0e6; text-shadow: 2px 2px 0 #000; min-height: 1.2em;
+  padding: 4px 8px; background: rgba(0, 0, 0, 0.35); border-top: 2px solid #6b5420;
+}
+#playcall.shopping .cards { opacity: 0.7; }
+
+/* your money and what you're holding: bottom right, over the turbo bar */
+#wallet {
+  bottom: 62px; right: 16px; display: flex; align-items: center; gap: 12px; font-size: 16px; padding: 6px 12px;
+  border-color: #6b5420;
+}
+#wallet .cash { color: #59e05b; }
+#wallet .item { display: flex; align-items: center; gap: 6px; color: #dfe4ff; }
+#wallet .item canvas { width: 30px; height: 30px; image-rendering: pixelated; }
+#wallet .item b { color: #e8c547; }
+#wallet .item i { color: #59e05b; font-style: normal; }
+#wallet.ready { border-color: #e8c547; }
+/* what you earned on the play, floating up next to the wallet */
+#earn {
+  position: absolute; bottom: 112px; right: 18px; text-align: right; font-size: 18px; color: #59e05b;
+  text-shadow: 2px 2px 0 #000; display: none;
+}
+#earn .why { font-size: 13px; color: #dfe4ff; }
+#earn.go { display: block; animation: earn 2.4s steps(12) both; }
+@keyframes earn { from { transform: translateY(12px); opacity: 0; } 12% { transform: none; opacity: 1; } 80% { opacity: 1; } to { opacity: 0; } }
 
 #loading {
   position: absolute;
@@ -240,5 +336,5 @@ body.splash #msg { visibility: hidden; }
 
 /* the in-game panels only show in a game */
 body:not(.ingame) #board, body:not(.ingame) #mycall, body:not(.ingame) #prompt,
-body:not(.ingame) #turbo, body:not(.ingame) #msg, body:not(.ingame) #playcall,
+body:not(.ingame) #turbo, body:not(.ingame) #msg, body:not(.ingame) #playcall, body:not(.ingame) #wallet, body:not(.ingame) #earn,
 body:not(.ingame) #kickmeter { display: none !important; }

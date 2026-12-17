@@ -108,6 +108,27 @@ Notes from building it:
 - Celebration animations after the whistle: the scorer spikes it and throws his arms up, teammates jump, the sacker flexes, first downs get the point downfield, and drops, picks and TDs allowed get hands on the helmet.
 - The lobby's team-name box is now a highlighted "NAME YOUR TEAM" panel above the sides, the cursor starts in it, and it pulses while empty.
 
+## Milestone 6: items and the shop, step 1 — built 2026-12-16, waiting for play-testing
+- Shop on top of the play-calling screen, play cards below (Tab / Y or up from the top row moves between them). Money for doing well, one item slot, the item button (I / LB). Details in GAME_DESIGN.md, "Items and the shop".
+- Items: gun, smoke, mines ×3, motorbike, pig, skateboard, piggyback.
+- Gore (user request): blood spray and pools, gibs, headshots take the head off with a neck fountain, mines send people cartwheeling with a scorch mark. Pools stay on the field; gibs are swept up at the next snap.
+- New sounds: gunshot, ricochet, splat, explosion, smoke hiss, mine plonk, cash register, a motorbike rev, pig oinks, skateboard roll.
+- New animations (Blender script): Ride, Piggy, PiggyRun, Aim. Mounts are low-poly boxes built in the browser (client/mounts.ts); move them to Blender if they need more detail.
+- The computer shops and uses items (its own rules, in `cpuShop` / `cpuItems`).
+- Blocking after the catch fixed (user report): receivers and backs now pick up the nearest threat to the ball carrier they can reach, re-pick every half second, and run at pursuit speed to get there; defenders not already blocked can be blocked again once the ball's out. CPU vs CPU: WR/RB blocks after a catch went from about 0.1 to 0.35 per catch.
+- Clock (user request, a trial): 2-minute quarters with no runoff between plays; 30 s to shop and pick a play. Measured CPU vs CPU: about 137 plays a game (was ~66) and scores around 40–50 each (was 6–20), because a play only takes ~3.5 s of clock. 1-minute quarters with no runoff would be about the old length. User's call 2026-12-16: 1:30 quarters (about 100 plays and 20–40 points a team, CPU vs CPU).
+- Testing: `AF_CASH=5000 npm run dev` starts both teams with $5000 to try the shop.
+
+## Milestone 7: items, step 2 — built 2026-12-16, waiting for play-testing
+- User changes: no limit on guns; the motorbike costs $300.
+- New items: lasso ($200), grease ($75), decoys ($150), body armour ($150, automatic), sticky gloves ($100, automatic, works for picks too; retired 2026-12-16 as too strong, code kept but out of the shop and CPU shopping), bodyguard ($175). Details in GAME_DESIGN.md.
+- Shop is now two rows of seven, smaller cards. New pixel icons for the six items.
+- Later on 2026-12-16: shop grouped into SPEED / SUPPORT / ATTACK / TRICKS sections, each sorted by price; play-call clock switched off for now (PLAYCALL_CLOCK); sideline ground layers (track, apron, bench areas, border lines) now drawn bottom-up in a fixed order so they no longer flicker through each other when the camera moves.
+- Drawn on the field: decoys (copies of the carrier with a ball; see-through to their own side), the bodyguard (a big man in a black suit), the lasso rope flying out and then tied round the man, grease puddles.
+- New sounds: lasso whirl and snag, squelch, slip, poof, armour clang, bodyguard grunt.
+- The computer buys and uses all of them.
+- Not in client prediction yet: being tied up, held by a bodyguard or sliding on grease is corrected from the server (a little rubber-banding on your own player in those moments).
+
 ## Later, if it runs well
 - More players per side, up to 11-on-11.
 - More plays.

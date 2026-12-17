@@ -376,11 +376,22 @@ export function buildStadium(scene: THREE.Scene) {
     end.rotation.x = -Math.PI / 2;
     end.position.set(0, -0.35, s * (END_Z + 2));
     scene.add(end);
+    groundLayer(side, 4);
+    groundLayer(end, 4);
   }
   const track = new THREE.Mesh(new THREE.PlaneGeometry(W + 40, L + 40, 4, 8), lambert(0x8a5a3a));
   track.rotation.x = -Math.PI / 2;
   track.position.y = -0.8;
   scene.add(track);
+  // These flat layers sit only centimetres apart, and the PS1 vertex snap bends the depth of
+  // their big triangles as the camera moves, so they'd flicker through each other. Like the
+  // PS1 itself, paint them bottom-up in a fixed order instead of trusting the depth buffer
+  // (each still writes depth, so players, stands and the sky sort against the top one).
+  groundLayer(ground, 0);
+  groundLayer(lot, 1);
+  groundLayer(track, 2);
+  groundLayer(apron, 2.5);
+  groundLayer(field, 5);
 
   // team benches, home on the −x sideline and away on the +x one
   for (const t of [0, 1] as const) {
@@ -389,6 +400,7 @@ export function buildStadium(scene: THREE.Scene) {
     area.rotation.x = -Math.PI / 2;
     area.position.set(s * (FIELD_HALF_W + 6.5), -0.38, 0);
     scene.add(area);
+    groundLayer(area, 3);
     const seat = lambert(TEAMS[t].jersey);
     const back = lambert(0x2a2d38);
     for (const z of [-10, 10]) {
@@ -635,6 +647,14 @@ export function buildStadium(scene: THREE.Scene) {
     boardKey = '';
   };
   return { posts, update, setBoard, setNames };
+}
+/** Draw a flat ground mesh at a fixed place in the bottom-up stack (see the stadium floor).
+ *  The field is 5; anything painted on the turf goes above it. The material must be opaque
+ *  (alphaTest cutouts are fine): a transparent one would be drawn after the players, over their feet. */
+export function groundLayer(m: THREE.Mesh, order: number) {
+  const mat = m.material as THREE.Material;
+  mat.depthFunc = THREE.AlwaysDepth; // always draws, still writes depth (turning the test off would stop the writes too)
+  m.renderOrder = -20 + order;
 }
 /** Line of scrimmage (blue) and line to gain (yellow), painted on the turf. */
 export function buildLines(scene: THREE.Scene) {

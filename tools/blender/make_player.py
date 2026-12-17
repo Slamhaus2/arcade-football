@@ -736,6 +736,51 @@ DEJECTED_B = {
     "head": {"pitch": 38, "yaw": -6},
 }
 
+# ---------------------------------------------------------------- items (mounts, the gun)
+# Riding a motorbike or a pig: sat up on it, knees out, hands forward on the bars / the ears.
+RIDE = {
+    "spine": {"pitch": 22},
+    "head": {"pitch": -18},
+    "thigh.L": {"pitch": -78, "roll": -18}, "shin.L": {"pitch": 95},
+    "thigh.R": {"pitch": -78, "roll": 18}, "shin.R": {"pitch": 95},
+    "upperarm.L": {"pitch": -62, "roll": -14}, "forearm.L": {"pitch": -28},
+    "upperarm.R": {"pitch": -62, "roll": 14}, "forearm.R": {"pitch": -28},
+}
+RIDE_B = {**RIDE, "spine": {"pitch": 26}, "head": {"pitch": -22}}
+# On a teammate's back: legs wrapped round his waist, arms round his shoulders, whooping
+PIGGY = {
+    "spine": {"pitch": 18},
+    "head": {"pitch": -25},
+    "thigh.L": {"pitch": -70, "roll": -32}, "shin.L": {"pitch": 75},
+    "thigh.R": {"pitch": -70, "roll": 32}, "shin.R": {"pitch": 75},
+    "upperarm.L": {"pitch": -95, "roll": -22}, "forearm.L": {"pitch": -55},
+    "upperarm.R": {"pitch": -150, "roll": 15}, "forearm.R": {"pitch": -10},
+}
+PIGGY_B = {**PIGGY, "upperarm.R": {"pitch": -165, "roll": 25}, "forearm.R": {"pitch": -25}, "head": {"pitch": -30}}
+
+
+def piggy_carry(pose):
+    """The man doing the carrying: running legs, arms hooked back under the rider's knees."""
+    out = dict(pose)
+    out.update({
+        "spine": {"pitch": 30},
+        "head": {"pitch": -28},
+        "upperarm.L": {"pitch": 35, "roll": -30}, "forearm.L": {"pitch": -70},
+        "upperarm.R": {"pitch": 35, "roll": 30}, "forearm.R": {"pitch": -70},
+    })
+    return out
+
+
+# Gun out: right arm straight at the target, left hand cupping it
+AIM = {
+    **LIGHT_KNEES,
+    "spine": {"pitch": 4, "yaw": 12},
+    "head": {"pitch": -4, "yaw": -10},
+    "upperarm.R": {"pitch": -90, "yaw": 22}, "forearm.R": {"pitch": -2},
+    "upperarm.L": {"pitch": -84, "yaw": -38}, "forearm.L": {"pitch": -20},
+}
+AIM_KICK = {**AIM, "upperarm.R": {"pitch": -112, "yaw": 22}, "forearm.R": {"pitch": -15}, "spine": {"pitch": -4, "yaw": 12}}
+
 # action name: list of (frame, pose)
 ACTIONS = {
     "Idle": [(1, IDLE), (13, IDLE_BREATH), (25, IDLE)],
@@ -765,6 +810,10 @@ ACTIONS = {
     "Point": [(1, READY), (4, POINT), (9, POINT), (12, POINT_PULL), (15, POINT), (40, POINT)],
     "Dejected": [(1, DEJECTED), (13, DEJECTED_B), (25, DEJECTED)],
     "Knockdown": [(1, KNOCK_JOLT), (4, KNOCK_AIR), (8, DOWN), (10, {**DOWN, "head": {"pitch": 40}}), (14, DOWN)],
+    "Ride": [(1, RIDE), (7, RIDE_B), (13, RIDE)],
+    "Piggy": [(1, PIGGY), (5, PIGGY_B), (9, PIGGY)],
+    "PiggyRun": [(1, piggy_carry(RUN_A)), (5, piggy_carry(RUN_PASS)), (9, piggy_carry(mirror(RUN_A))), (13, piggy_carry(mirror(RUN_PASS))), (17, piggy_carry(RUN_A))],
+    "Aim": [(1, READY), (3, AIM), (8, AIM), (9, AIM_KICK), (12, AIM)],
 }
 
 rig.animation_data_create()

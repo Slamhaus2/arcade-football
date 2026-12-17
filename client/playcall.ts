@@ -1,13 +1,30 @@
-// The play-calling screen: a grid of play cards with pixel-art diagrams drawn
-// from the same play data the game runs. Pick with arrows / WASD / D-pad or the
-// number keys; Enter / Space / A confirms. The offense's plays come in tabs
-// (PASS / RUN / SPECIAL): Q / E or LB / RB flip between them.
+// The play-calling screen: the shop along the top, and below it a grid of play
+// cards with pixel-art diagrams drawn from the same play data the game runs.
+// Pick with arrows / WASD / D-pad or the number keys; Enter / Space / A confirms.
+// The offense's plays come in tabs (PASS / RUN / SPECIAL): Q / E or LB / RB flip
+// between them. Up from the top row of plays (or Tab / Y) goes to the shop.
 
 import { DEF_PLAYS, OFF_PLAYS, type DefPlay, type OffPlay, type Spot } from '../shared/plays';
+import { ITEM_BY_KIND, SHOP_LAYOUT, type ItemDef, type ItemKind } from '../shared/items';
+import { PLAYCALL_CLOCK } from '../shared/constants';
+import { itemIcon } from './itemicons';
+import { TEAMS } from './teams';
 import type { Hud, OffRole } from '../shared/types';
 import type { Device, MenuKey } from './input';
 
 const COLS = 4;
+/** The shop in cursor order (row by row): where each item sits, for moving around it. */
+interface ShopSpot { def: ItemDef; row: number; sec: number; idx: number }
+const SHOP: ShopSpot[] = SHOP_LAYOUT.flatMap((secs, row) =>
+  secs.flatMap((s, sec) => s.items.map((def, idx) => ({ def, row, sec, idx }))));
+const shopRow = (r: number) => SHOP.flatMap((s, i) => (s.row === r ? [i] : []));
+/** The item in row `r` closest to section `sec`, place `idx`. */
+function shopAt(r: number, sec: number, idx: number): number {
+  const secs = SHOP_LAYOUT[r];
+  const s = Math.min(sec, secs.length - 1);
+  const i = Math.min(idx, secs[s].items.length - 1);
+  return SHOP.findIndex((x) => x.row === r && x.sec === s && x.idx === i);
+}
 const W = 120, H = 84;           // diagram size in pixels (drawn 2x on screen)
 const PX = 3;                    // pixels per yard
 const LOS_Y = 58;                // line of scrimmage, pixels from the top
@@ -18,14 +35,25 @@ let shownFor = '';               // which screen the cards were built for
 let cards: HTMLElement[] = [];
 let tab = 0;
 let tabPlays: number[] = [];     // the plays on the current tab, as indexes into OFF_PLAYS / DEF_PLAYS
+let inShop = false;              // the cursor is up in the shop row
+let shopCursor = 0;
+/** The section panels, [row][section], to light up the one the cursor's in. */
+let shopBoxes: HTMLElement[][] = [];
+let shopCards: HTMLElement[] = [];
 
 interface Tab { name: string; plays: number[] }
 const byKind = (test: (k: OffPlay['kind']) => boolean) => OFF_PLAYS.map((p, i) => (test(p.kind) ? i : -1)).filter((i) => i >= 0);
-const TABS: Record<'off' | 'def', Tab[]> = {
+/** off2 = the offense on a two-point try: pass or run, no special teams. */
+type TabSet = 'off' | 'off2' | 'def';
+const TABS: Record<TabSet, Tab[]> = {
   off: [
     { name: 'PASS', plays: byKind((k) => k === 'pass') },
     { name: 'RUN', plays: byKind((k) => k === 'run') },
     { name: 'SPECIAL', plays: byKind((k) => k === 'punt' || k === 'fg') },
+  ],
+  off2: [
+    { name: 'PASS', plays: byKind((k) => k === 'pass') },
+    { name: 'RUN', plays: byKind((k) => k === 'run') },
   ],
   def: [{ name: 'DEFENSE', plays: DEF_PLAYS.map((_, i) => i) }],
 };
@@ -138,10 +166,11 @@ function diagram(side: 'off' | 'def', i: number) {
   return diagramCache.get(key)!;
 }
 
-function build(side: 'off' | 'def', which: number) {
+function build(set: TabSet, which: number) {
   root.querySelector('.cards')!.innerHTML = '';
+  const side = set === 'def' ? 'def' : 'off';
   const plays = side === 'off' ? OFF_PLAYS : DEF_PLAYS;
-  const tabs = TABS[side];
+  const tabs = TABS[set];
   tab = which;
   tabPlays = tabs[tab].plays;
   const bar = root.querySelector('.tabs') as HTMLElement;
@@ -163,41 +192,170 @@ function build(side: 'off' | 'def', which: number) {
   cursor = 0;
 }
 
-/** Update the screen; returns the play to send when one is picked. */
-export function updatePlaycall(hud: Hud, keys: MenuKey[], dev: Device): number | null {
+function buildShop() {
+  const items = root.querySelector('.shop .items')!;
+  items.innerHTML = '';
+  shopCards = [];
+  shopBoxes = [];
+  SHOP_LAYOUT.forEach((secs) => {
+    const line = items.appendChild(document.createElement('div'));
+    line.className = 'row';
+    shopBoxes.push([]);
+    for (const s of secs) {
+      const box = line.appendChild(document.createElement('div'));
+      box.className = 'section';
+      box.dataset.sec = s.name.toLowerCase();
+      shopBoxes[shopBoxes.length - 1].push(box);
+      box.appendChild(document.createElement('div')).className = 'sname';
+      box.lastElementChild!.textContent = s.name;
+      const list = box.appendChild(document.createElement('div'));
+      list.className = 'list';
+      for (const d of s.items) list.appendChild(itemCard(d));
+    }
+  });
+}
+
+function itemCard(d: ItemDef): HTMLElement {
+  const card = document.createElement('div');
+  card.className = 'item';
+  const icon = itemIcon(d.kind);
+  const c = icon.cloneNode() as HTMLCanvasElement;
+  c.getContext('2d')!.drawImage(icon, 0, 0);
+  const name = document.createElement('div');
+  name.className = 'name';
+  name.textContent = d.name;
+  const price = document.createElement('div');
+  price.className = 'price';
+  price.textContent = `$${d.price}`;
+  card.append(c, name, price);
+  shopCards.push(card);
+  return card;
+}
+
+export interface CallPick { play: number | null; buy: ItemKind | null }
+
+/** Update the screen; returns the play to send when one is picked, and anything bought. */
+export function updatePlaycall(hud: Hud, keys: MenuKey[], dev: Device): CallPick {
+  const out: CallPick = { play: null, buy: null };
   const call = hud.call;
   if (!call) {
     root.style.display = 'none';
+    document.body.classList.toggle('calling', false);
     shownFor = '';
-    return null;
+    return out;
   }
   root.style.display = 'flex';
-  const id = `${call.side}`;
-  if (shownFor !== id) { build(call.side, 0); shownFor = id; }
-  const tabs = TABS[call.side];
-  let picked: number | null = null;
-  if (call.chosen < 0) {
-    for (const k of keys) {
-      const n = cards.length;
-      if (k === 'prevTab' || k === 'nextTab') {
-        if (tabs.length > 1) build(call.side, (tab + (k === 'nextTab' ? 1 : tabs.length - 1)) % tabs.length);
-      } else if (k === 'left') cursor = (cursor + n - 1) % n;
+  document.body.classList.toggle('calling', true);
+  const set: TabSet = call.side === 'off' && call.twoPt ? 'off2' : call.side;
+  if (shownFor !== set) {
+    build(set, 0);
+    if (!shopCards.length) buildShop();
+    shownFor = set;
+    inShop = false;
+  }
+  const tabs = TABS[set];
+  const canBuy = (k: ItemKind) => hud.cash >= ITEM_BY_KIND[k].price
+    && !(hud.item === k && hud.itemUses >= (ITEM_BY_KIND[k].uses ?? 1));
+  for (const k of keys) {
+    const n = cards.length;
+    if (k === 'prevTab' || k === 'nextTab') {
+      if (tabs.length > 1 && call.chosen < 0) build(set, (tab + (k === 'nextTab' ? 1 : tabs.length - 1)) % tabs.length);
+    } else if (k === 'shop') {
+      inShop = !inShop || call.chosen >= 0;
+    } else if (inShop) {
+      // the shop stays open after you've called your play, while you wait for the other side
+      // rows of sections: left/right run along the row (across sections), up/down keep your section and place
+      const at = SHOP[shopCursor], line = shopRow(at.row), col = line.indexOf(shopCursor);
+      if (k === 'left') shopCursor = line[(col + line.length - 1) % line.length];
+      else if (k === 'right') shopCursor = line[(col + 1) % line.length];
+      else if (k === 'up' && at.row > 0) shopCursor = shopAt(at.row - 1, at.sec, at.idx);
+      else if (k === 'down' && at.row < SHOP_LAYOUT.length - 1) shopCursor = shopAt(at.row + 1, at.sec, at.idx);
+      else if (k === 'down' && call.chosen < 0) inShop = false;
+      else if (k === 'ok' && canBuy(at.def.kind)) out.buy = at.def.kind;
+    } else if (call.chosen < 0) {
+      if (k === 'left') cursor = (cursor + n - 1) % n;
       else if (k === 'right') cursor = (cursor + 1) % n;
-      else if (k === 'up') cursor = (cursor + n - COLS) % n;
+      else if (k === 'up') {
+        if (cursor < COLS) {
+          // into the bottom row of the shop, about above where you were
+          inShop = true;
+          const line = shopRow(SHOP_LAYOUT.length - 1);
+          shopCursor = line[Math.round((cursor / Math.max(1, COLS - 1)) * (line.length - 1))];
+        } else cursor -= COLS;
+      }
       else if (k === 'down') cursor = (cursor + COLS) % n;
-      else if (k === 'ok') picked = tabPlays[cursor];
-      else if (typeof k === 'number' && k < n) { cursor = k; picked = tabPlays[k]; }
+      else if (k === 'ok') out.play = tabPlays[cursor];
+      else if (typeof k === 'number' && k < n) { cursor = k; out.play = tabPlays[k]; }
     }
   }
+  if (call.chosen >= 0 && !inShop && out.play === null) inShop = true; // play's in: the cursor goes up to the shop
   cards.forEach((c, i) => {
-    c.classList.toggle('sel', i === cursor);
+    c.classList.toggle('sel', !inShop && i === cursor);
     c.classList.toggle('chosen', tabPlays[i] === call.chosen);
   });
-  root.querySelector('.title')!.textContent = call.side === 'off' ? 'OFFENSE · PICK A PLAY' : 'DEFENSE · PICK A PLAY';
-  root.querySelector('.clock')!.textContent = String(call.timeLeft);
-  root.querySelector('.help')!.textContent = call.chosen >= 0
-    ? 'WAITING FOR THE OTHER TEAM…'
-    : (dev === 'pad' ? 'STICK / D-PAD PICK  ·  A CHOOSE' : 'ARROWS / WASD PICK  ·  ENTER CHOOSE  ·  OR PRESS 1-' + cards.length)
-      + (tabs.length > 1 ? (dev === 'pad' ? '  ·  LB / RB CHANGE TAB' : '  ·  Q / E CHANGE TAB') : '');
-  return picked;
+  shopCards.forEach((c, i) => {
+    const k = SHOP[i].def.kind;
+    c.classList.toggle('sel', inShop && i === shopCursor);
+    c.classList.toggle('held', hud.item === k);
+    c.classList.toggle('cant', !canBuy(k) && hud.item !== k);
+    (c.querySelector('.price') as HTMLElement).textContent = hud.item === k ? (ITEM_BY_KIND[k].uses ? `HELD ${hud.itemUses}` : 'HELD') : `$${ITEM_BY_KIND[k].price}`;
+  });
+  const at = SHOP[shopCursor];
+  shopBoxes.forEach((line, r) => line.forEach((b, s) => b.classList.toggle('on', inShop && r === at.row && s === at.sec)));
+  root.classList.toggle('shopping', inShop);
+  root.querySelector('.shop .cash')!.textContent = `$${hud.cash}`;
+  const d = SHOP[shopCursor].def;
+  root.querySelector('.shop .blurb')!.textContent = inShop
+    ? `${d.name}  ·  ${d.blurb}${hud.cash < d.price && hud.item !== d.kind ? '  ·  NOT ENOUGH CASH' : ''}`
+    : hud.item ? `HOLDING ${ITEM_BY_KIND[hud.item].name}${ITEM_BY_KIND[hud.item].uses ? ` (${hud.itemUses} LEFT)` : ''}  ·  BUYING REPLACES IT` : 'BUY AN ITEM, USE IT IN ANY PLAY';
+  // the scoreboard sits under the shop, so the header carries the game situation
+  root.querySelector('.title')!.textContent = `${call.side === 'off' ? 'OFFENSE' : 'DEFENSE'} · ${hud.situation} · BALL ON ${hud.ballOn}`;
+  root.querySelector('.score')!.textContent = `${TEAMS[0].name} ${hud.score[0]}  ${TEAMS[1].name} ${hud.score[1]}  ${hud.quarter} ${hud.clock}`;
+  root.querySelector('.clock')!.textContent = PLAYCALL_CLOCK ? String(call.timeLeft) : '';
+  const pad = dev === 'pad';
+  root.querySelector('.help')!.textContent = inShop
+    ? (pad ? 'STICK PICK  ·  A BUY  ·  ' : 'ARROWS / WASD PICK  ·  ENTER BUY  ·  ')
+      + (call.chosen >= 0 ? 'WAITING FOR THE OTHER TEAM…' : pad ? 'DOWN OR Y FOR PLAYS' : 'DOWN OR TAB FOR PLAYS')
+    : (pad ? 'STICK / D-PAD PICK  ·  A CHOOSE  ·  Y SHOP' : 'ARROWS / WASD PICK  ·  ENTER CHOOSE  ·  1-' + cards.length + '  ·  TAB SHOP')
+      + (tabs.length > 1 ? (pad ? '  ·  LB / RB TAB' : '  ·  Q / E TAB') : '');
+  return out;
+}
+
+// ---- after a touchdown: EXTRA POINT or GO FOR TWO
+
+const tryRoot = document.getElementById('trypick')!;
+const TRY_OPTIONS = ['EXTRA POINT', 'GO FOR TWO'];
+let tryCursor = 0;
+let tryShown = false;
+
+/** The two-choice menu after a touchdown. Returns 0 (extra point) or 1 (go for two) once picked. */
+export function updateTryPick(hud: Hud, keys: MenuKey[]): number | null {
+  const t = hud.tryPick;
+  if (!t) {
+    tryRoot.style.display = 'none';
+    tryShown = false;
+    return null;
+  }
+  if (!tryShown) {
+    tryShown = true;
+    tryCursor = 0;
+    tryRoot.querySelector('.opts')!.innerHTML = TRY_OPTIONS.map((o) => `<div class="opt">${o}</div>`).join('');
+  }
+  tryRoot.style.display = 'flex';
+  let out: number | null = null;
+  if (t.mine) {
+    for (const k of keys) {
+      if (k === 'up' || k === 'left' || k === 'down' || k === 'right') tryCursor = 1 - tryCursor;
+      else if (k === 'ok') out = tryCursor;
+      else if (k === 0 || k === 1) { tryCursor = k; out = k; }
+    }
+  }
+  tryRoot.querySelectorAll('.opt').forEach((el, i) => {
+    el.classList.toggle('sel', t.mine && i === tryCursor);
+    el.classList.toggle('chosen', out === i);
+  });
+  tryRoot.querySelector('.title')!.textContent = 'TOUCHDOWN!';
+  // no button help here: only the side waiting on the pick gets a line
+  tryRoot.querySelector('.help')!.textContent = t.mine ? '' : 'THE OTHER TEAM IS DECIDING…';
+  return out;
 }

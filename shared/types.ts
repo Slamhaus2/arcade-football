@@ -1,10 +1,15 @@
 // Messages and data shared by the server and the browser.
 
+import type { ItemKind } from './items';
+
 export const ANIMS = [
   'Idle', 'Ready', 'Stance', 'Run', 'Throw', 'Catch', 'Block', 'Dive', 'Down', 'Juke', 'Spin', 'Knockdown', 'Kick', 'Windup',
   'Sprint', 'Tackle', 'GetUp', 'Handoff',
   'Reach', 'Leap', 'Carry', 'CarrySprint',
   'Spike', 'Jump', 'Flex', 'Point', 'Dejected',
+  'Ride', 'Piggy', 'PiggyRun', 'Aim',
+  // not clips of their own: the browser plays Knockdown and adds the gore
+  'Shot', 'Headshot', 'Blown',
 ] as const;
 export type Anim = (typeof ANIMS)[number];
 
@@ -14,10 +19,10 @@ export type OffRole = 'QB' | 'C' | 'LG' | 'RG' | 'RB' | 'WR1' | 'WR2';
 export type DefRole = 'DL1' | 'DL2' | 'DL3' | 'LB1' | 'LB2' | 'DB1' | 'DB2';
 export type Role = OffRole | DefRole;
 
-export type Phase = 'playcall' | 'presnap' | 'live' | 'whistle' | 'break' | 'final';
+export type Phase = 'try' | 'playcall' | 'presnap' | 'live' | 'whistle' | 'break' | 'final';
 
 /** One-shot button presses, already given their meaning by the browser. */
-export type Press = 'snap' | 'pass0' | 'pass1' | 'pass2' | 'release' | 'juke' | 'spin' | 'dive' | 'kneel' | 'tackle' | 'switch' | 'pick';
+export type Press = 'snap' | 'pass0' | 'pass1' | 'pass2' | 'release' | 'juke' | 'spin' | 'dive' | 'kneel' | 'tackle' | 'switch' | 'pick' | 'item';
 
 export type KickKind = 'kickoff' | 'punt' | 'fg' | 'xp';
 
@@ -42,6 +47,12 @@ export interface InputMsg {
 export interface CallMsg {
   t: 'call';
   idx: number;
+}
+
+/** Browser → server: buy an item in the shop (play-calling screen only). It replaces what you hold. */
+export interface BuyMsg {
+  t: 'buy';
+  item: ItemKind;
 }
 
 /** Browser → server: the kick meter's result. */
@@ -92,7 +103,7 @@ export interface NameMsg {
   name: string;
 }
 
-export type ClientMsg = InputMsg | CallMsg | KickMsg | CreateMsg | JoinMsg | SideMsg | ReadyMsg | LeaveMsg | PauseMsg | NameMsg;
+export type ClientMsg = InputMsg | CallMsg | BuyMsg | KickMsg | CreateMsg | JoinMsg | SideMsg | ReadyMsg | LeaveMsg | PauseMsg | NameMsg;
 
 export interface SeatInfo {
   state: 'open' | 'here' | 'away' | 'cpu';  // away = disconnected, seat held for them
@@ -154,7 +165,7 @@ export type Prompt =
   | '';
 
 /** How the last play ended, shown big after the whistle. */
-export type ResultKind = 'td' | 'safety' | 'pick' | 'sack' | 'kickgood' | 'kickmiss' | 'downs' | 'first' | 'plain';
+export type ResultKind = 'td' | 'safety' | 'pick' | 'sack' | 'kickgood' | 'kickmiss' | 'downs' | 'first' | 'plain' | 'kill';
 export interface PlayResult {
   id: number;          // changes every play, so the browser knows a new one arrived
   kind: ResultKind;
@@ -180,8 +191,13 @@ export interface Hud {
   firstDown: number;    // z of the line to gain
   dir: 1 | -1;          // which way the offense is going
   camDir: 1 | -1;       // which way your camera looks: the offense's direction, or the returner's after a turnover
+  /** A field goal or extra point is on (lined up, in the air, or just landed): the camera stays behind
+   *  the kicker looking up at the posts instead of chasing the ball into the stands. */
+  kickCam: boolean;
   /** Play-calling screen: which list, what you've picked (-1 = nothing yet), seconds left. */
-  call: { side: 'off' | 'def'; chosen: number; timeLeft: number } | null;
+  call: { side: 'off' | 'def'; chosen: number; timeLeft: number; twoPt: boolean } | null;
+  /** After a touchdown: the scoring team picks EXTRA POINT (0) or GO FOR TWO (1). mine = it's your pick. */
+  tryPick: { mine: boolean } | null;
   myPlay: string;
   /** A kick is lined up: what kind, and whether it's yours to kick (meter on screen). */
   kick: { kind: KickKind; mine: boolean } | null;
@@ -192,6 +208,32 @@ export interface Hud {
   winded: boolean;      // he ran it dry: no turbo until it's partly back
   playClock: number | null; // seconds left to snap (or kick) before delay of game; null = not your snap
   prompt: Prompt;
+  /** Your money, and what's in your item slot (and how many uses are left). */
+  cash: number;
+  item: ItemKind | null;
+  itemUses: number;
+  /** What each team earned on the last play, and why (changes id each play). */
+  earn: Earn | null;
+}
+
+export interface Earn {
+  id: number;
+  amt: [number, number];
+  why: [string[], string[]];
+}
+
+/** Something that happened, for effects and sound. Sent for a second so none are missed; `id` dedups. */
+export interface GameEvent {
+  id: number;
+  k: 'shot' | 'miss' | 'boom' | 'pop' | 'mount' | 'dismount' | 'drop' | 'buy'
+    | 'lasso' | 'grease' | 'decoys' | 'poof' | 'guard' | 'ping' | 'rope' | 'ropeMiss' | 'slip' | 'gloves';
+  a: number;      // who did it (player id; -1 = none)
+  b: number;      // who it happened to (player id; -1 = none)
+  x: number;
+  z: number;
+  head?: 1;       // shot: took his head off
+  team?: Team;    // buy: which team; pop / drop: whose
+  item?: ItemKind;
 }
 
 /** Server → browser, every tick. */
@@ -199,8 +241,20 @@ export interface SnapMsg {
   t: 's';
   tick: number;
   phase: Phase;
-  /** Per player, in roster order: x, z, facing, anim index, speed */
+  /** Per player, in roster order: x, z, facing, anim index, speed, mount (0 none, else MOUNT_CODE) */
   p: number[];
+  /** Mines on the field: x, z, team, repeated */
+  mines: number[];
+  /** Smoke clouds: x, z, team, age (seconds), repeated */
+  smokes: number[];
+  /** Grease slicks: x, z, team, repeated */
+  slicks: number[];
+  /** Decoys and bodyguards, drawn as extra players: x, z, facing, anim index, speed, team,
+   *  kind (0 decoy, 1 guard), the player it belongs to, its index (stable for its life) */
+  extras: number[];
+  /** Lassos in the air or holding someone: from player, to player, progress 0..1 (1 = tied) */
+  ropes: number[];
+  ev: GameEvent[];
   /** Ball x, y, z */
   b: [number, number, number];
   /** Your player: the one you steer, or on defense the one you'd take over. -1 = none */
@@ -213,9 +267,9 @@ export interface SnapMsg {
   /** The ball carrier, or -1. */
   bh: number;
   /** Your steered player, for prediction: x, z, vx, vz, top speed, stamina, free (1 = plain running,
-   *  2 = winding up a throw (no turbo), 0 = mid-move / down, don't predict), winded (1/0), seconds since turbo.
-   *  Null when you're not steering anyone. */
-  me: [number, number, number, number, number, number, number, number, number] | null;
+   *  2 = winding up a throw or aiming (no turbo), 0 = mid-move / down, don't predict), winded (1/0), seconds since turbo,
+   *  acceleration, mount code, seconds on the mount. Null when you're not steering anyone. */
+  me: [number, number, number, number, number, number, number, number, number, number, number, number] | null;
   /** The last input (seq) the server had applied when it made this snapshot. Set by the room. */
   ack: number;
 }

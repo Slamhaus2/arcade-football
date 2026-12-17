@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { TEAM_NAMES, TICK_HZ, cleanTeamName } from '../shared/constants';
 import { Game, type Input } from '../shared/game';
+import { ITEMS } from '../shared/items';
 import type { ClientMsg, InitMsg, LobbyMsg, Press, RoomMode, SeatInfo, ServerMsg, Team } from '../shared/types';
 
 const RECONNECT_SECS = Number(process.env.RECONNECT_SECS) || 60;
@@ -17,10 +18,10 @@ const EMPTY_ROOM_SECS = Number(process.env.EMPTY_ROOM_SECS) || 300;
 /** Testing only: pretend the network adds this much delay each way. */
 const LAG_MS = Number(process.env.LAG_MS) || 0;
 
-const PRESSES: Press[] = ['snap', 'pass0', 'pass1', 'pass2', 'release', 'juke', 'spin', 'dive', 'kneel', 'tackle', 'switch', 'pick'];
+const PRESSES: Press[] = ['snap', 'pass0', 'pass1', 'pass2', 'release', 'juke', 'spin', 'dive', 'kneel', 'tackle', 'switch', 'pick', 'item'];
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L or O to misread
 const later = (fn: () => void) => (LAG_MS ? setTimeout(fn, LAG_MS) : fn());
-const idleInput = (): Input => ({ mx: 0, mz: 0, turbo: false, press: new Set(), call: null, kick: null });
+const idleInput = (): Input => ({ mx: 0, mz: 0, turbo: false, press: new Set(), call: null, kick: null, buy: null });
 
 // ---------------------------------------------------------------- connections
 
@@ -180,6 +181,9 @@ export class Room {
       case 'call':
         if (Number.isInteger(msg.idx) && msg.idx >= 0 && msg.idx < 40) s.input.call = msg.idx;
         break;
+      case 'buy':
+        if (ITEMS.some((d) => d.kind === msg.item)) s.input.buy = msg.item;
+        break;
       case 'kick': {
         const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
         s.input.kick = { aim: n(msg.aim), power: n(msg.power), acc: n(msg.acc) };
@@ -220,6 +224,9 @@ export class Room {
 
   private start() {
     this.game = new Game([true, this.mode === 'versus'], this.names());
+    // testing only: AF_CASH=5000 npm run dev starts both teams rich, to try the shop
+    const cash = Number(process.env.AF_CASH);
+    if (cash > 0) this.game.cash = [cash, cash];
     this.seats.forEach((s, t) => { if (s.conn) this.sendInit(s.conn, t as Team); });
     this.timer = setInterval(() => this.tick(), 1000 / TICK_HZ);
   }
@@ -250,7 +257,7 @@ export class Room {
     this.updateNotice();
     if (this.waitingFor().length || this.seats.some((s) => s.paused)) {
       // stopped: drop button presses made meanwhile so they don't all fire on resume
-      for (const s of this.seats) { s.input.press.clear(); s.input.call = null; s.input.kick = null; }
+      for (const s of this.seats) { s.input.press.clear(); s.input.call = null; s.input.kick = null; s.input.buy = null; }
       return;
     }
 
@@ -259,6 +266,7 @@ export class Room {
       s.input.press.clear();
       s.input.call = null;
       s.input.kick = null;
+      s.input.buy = null;
       if (!s.conn) continue;
       const snap = g.snapshot(t as Team);
       snap.ack = s.seq;

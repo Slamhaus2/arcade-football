@@ -23,11 +23,13 @@ If a connection drops, the game pauses and the page reconnects by itself, back i
 
 ## Controls
 
-The game opens with a kickoff. After a touchdown you kick the extra point, then kick off. Four 3-minute quarters: the clock runs during plays, and 10 seconds come off between plays. After the huddle you have a 20-second play clock to snap (it shows for the last 10); run it out and it's **delay of game**, 5 yards. The menus work with the gamepad too (stick/D-pad, A to pick; on the leave screen B or Start goes back to the game).
+The game opens with a kickoff. After a touchdown you kick the extra point, then kick off. Four 1:30 quarters: the clock only runs during plays. After the huddle you have a 20-second play clock to snap (it shows for the last 10); run it out and it's **delay of game**, 5 yards. The menus work with the gamepad too (stick/D-pad, A to pick; on the leave screen B or Start goes back to the game).
 
 | | Keyboard | Gamepad |
 |---|---|---|
-| Pick a play (15 s to choose) | Arrows/WASD + Enter, or 1–8 | Stick or D-pad + A |
+| Pick a play (30 s to shop and choose) | Arrows/WASD + Enter, or 1–8 | Stick or D-pad + A |
+| Shop (top of the play-call screen) | Up or Tab to get there, arrows/WASD to browse, Enter to buy | Up or Y, stick, A |
+| Use your item (gun, lasso, smoke, mine, grease, decoys, bodyguard, mount; armour and gloves work on their own) | I | LB |
 | Offense play tabs (PASS / RUN / SPECIAL) | Q / E | LB / RB |
 | Pause (vs computer) / leave the game | Esc | Start |
 | Sound on/off | M (title screen: SOUND button) | — |
@@ -41,7 +43,7 @@ The game opens with a kickoff. After a touchdown you kick the extra point, then 
 | **Kick return in your end zone:** take a knee (touchback) | L | A |
 | **Defense:** take over your selected player | any movement | left stick |
 | **Defense:** switch player | Tab | B |
-| **Defense:** dive tackle | Space | A |
+| **Defense:** dive tackle | Space | X (Square on PlayStation) |
 | **Defense, pass in the air:** play the ball (go up for the pick) | K | Y |
 
 Each receiver shows his throw button over his head. Tap it for a high, soft lob; hold it and the QB winds up and fires a bullet. A lob is better deep, a bullet into a tight window. PUNT and FIELD GOAL are always on the SPECIAL tab. With a pass in the air on defense, press play-the-ball just before it comes down: if your man isn't near the landing spot you jump to the defender who is, and he goes up for it (closer = likelier to pick it off; too early or too late and he misses his window). After a catch or a handoff you control the ball carrier. The camera sits behind the offense; when the other side gets the ball (a kick return or an interception) it swings round behind the runner. On defense the computer runs everyone, including your selected player (blinking white ring), until you move; then the ring turns yellow and he's yours. Late hits land in the second after the whistle. Catch a kickoff in your end zone and you can run it out or take a knee for a touchback at the 25. Wide-open receivers almost never drop it; contested catches are harder.

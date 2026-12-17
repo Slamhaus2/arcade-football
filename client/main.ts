@@ -6,16 +6,20 @@ import { END_Z, TICK_HZ } from '../shared/constants';
 import { buildLines, buildStadium } from './field';
 import { device, pollInput, setPrompt, takeKickTaps, takeMenuKeys, takeStart, type FrameInput } from './input';
 import { TEAM_NAMES } from '../shared/constants';
-import { setTeamNames } from './teams';
+import { setTeamNames, TEAMS } from './teams';
 import { joinLink, onMenu, renderLobby, savedTeamName, setError, setRejoin, showMenu, type MenuAct } from './lobby';
 import { nextInput, predict } from './predict';
 import { meterAim, updateKickMeter } from './kickmeter';
-import { updatePlaycall } from './playcall';
+import { updatePlaycall, updateTryPick } from './playcall';
 import { loadPlayerModel, PlayerView } from './players';
 import { crowdExcitement, sfx, updateCrowd } from './sound';
 import { lambert, pixelTexture, RENDER_HEIGHT, setSnapGrid } from './ps1';
 import { renderHud } from './hud';
 import { buildEffects } from './effects';
+import { buildItemFx } from './itemfx';
+import { buildExtras } from './extras';
+import { XRAY_LAYER } from './players';
+import { smokeRadius } from '../shared/items';
 
 const INTERP_DELAY = 100; // ms we draw everyone else behind the server, so motion stays smooth through network jitter
 const TICK_MS = 1000 / TICK_HZ;
@@ -42,6 +46,10 @@ resize();
 const stadium = buildStadium(scene);
 const lines = buildLines(scene);
 const effects = buildEffects(scene, lines.first);
+const itemfx = buildItemFx(scene, effects.shake);
+const STRIDE = 6; // numbers per player in a snapshot
+// your own players inside your own smoke: drawn again over everything, as a see-through silhouette
+const xrayMats = [0, 1].map(() => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }));
 
 // ball: a low-poly brown ellipsoid
 const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 4), lambert(0x7a3f1d));
@@ -54,6 +62,24 @@ const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.8, 12), ringMat);
 ring.rotation.x = -Math.PI / 2;
 ring.visible = false;
 scene.add(ring);
+
+// ball-carrier marker: a little spinning arrowhead over his head, in his team's colour, with a black
+// outline, drawn over everything so he can't get lost in a pile
+const carrierMark = (() => {
+  const g = new THREE.Group();
+  const geo = new THREE.ConeGeometry(0.28, 0.5, 4);
+  geo.rotateX(Math.PI); // point down
+  const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false }));
+  const edge = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, depthTest: false, depthWrite: false }));
+  edge.scale.setScalar(1.3);
+  edge.renderOrder = 998;
+  fill.renderOrder = 999;
+  g.add(edge, fill);
+  g.visible = false;
+  scene.add(g);
+  return { g, fill: fill.material as THREE.MeshBasicMaterial };
+})();
+const MARK_COLORS = [TEAMS[0].jersey, TEAMS[1].helmet]; // the away jersey is white: use the helmet blue
 
 // kickoff / punt aim: a flat arrow on the turf pointing where the ball will go
 const aimArrow = (() => {
@@ -104,6 +130,7 @@ const icons = [0, 1, 2].map(() => {
 
 // ---------------------------------------------------------------- network
 let views: PlayerView[] = [];
+let extras: ReturnType<typeof buildExtras> | null = null;
 const snaps: SnapMsg[] = [];   // newest last
 let tickOffset: number | null = null; // performance.now() at server tick 0, as best we can tell
 let ws: WebSocket | null = null;
@@ -196,6 +223,7 @@ function applyNames(names: readonly [string, string]) {
 async function onInit(msg: InitMsg) {
   const gltf = await modelPromise;
   clearGame();
+  extras ??= buildExtras(scene, gltf);
   applyNames(msg.names);
   views = msg.roster.map((r) => {
     const v = new PlayerView(gltf, r.team, r.id, r.num);
@@ -210,6 +238,8 @@ async function onInit(msg: InitMsg) {
 
 function clearGame() {
   effects.reset();
+  itemfx.reset();
+  extras?.reset();
   for (const v of views) scene.remove(v.root);
   views = [];
   snaps.length = 0;
@@ -230,6 +260,7 @@ function backToTitle() {
   document.getElementById('notice')!.textContent = '';
   document.getElementById('roomtag')!.textContent = '';
   updatePlaycall({ call: null } as SnapMsg['hud'], [], device()); // hide the play-calling screen
+  updateTryPick({ tryPick: null } as SnapMsg['hud'], []);
   loading.style.display = 'none';
   const s = loadSession();
   setRejoin(s?.code ?? null);
@@ -292,6 +323,7 @@ onMenu((act: MenuAct, code?: string) => {
 
 // ---------------------------------------------------------------- per frame
 const focus = new THREE.Vector3(0, 0, -25);
+const camLook = new THREE.Vector3(0, 0, -17), camLookWant = new THREE.Vector3();
 const camPos = new THREE.Vector3(0, 10, -40);
 let camAng = 0; // 0 = looking up +z, π = looking down -z; eased so a flip swings round
 const prevBall = new THREE.Vector3();
@@ -359,7 +391,8 @@ function cues(prev: SnapMsg, s: SnapMsg) {
   if (prev.phase === 'live' && s.phase === 'whistle') sfx.whistle();
   const n = Math.min(prev.p.length, s.p.length);
   let blocks = 0;
-  for (let i = 3; i < n; i += 5) {
+  if (prev.phase === 'presnap' && s.phase === 'live') itemfx.clearGibs();
+  for (let i = 3; i < n; i += STRIDE) {
     const was = prev.p[i], is = s.p[i];
     if (was === is) continue;
     if (is === A('Block')) blocks++;
@@ -420,8 +453,12 @@ function frame(now: number) {
   const dev = device();
 
   // play-calling screen (drawn over the field while a call is open)
-  const picked = updatePlaycall(latest.hud, takeMenuKeys(), dev);
-  if (picked !== null) { send({ t: 'call', idx: picked }); sfx.blip(true); }
+  const menuKeys = takeMenuKeys();
+  const tryPick = updateTryPick(latest.hud, latest.hud.tryPick ? menuKeys : []);
+  if (tryPick !== null) { send({ t: 'call', idx: tryPick }); sfx.blip(true); }
+  const picked = updatePlaycall(latest.hud, latest.hud.tryPick ? [] : menuKeys, dev);
+  if (picked.play !== null) { send({ t: 'call', idx: picked.play }); sfx.blip(true); }
+  if (picked.buy !== null) send({ t: 'buy', item: picked.buy });
 
   // kick meter (yours to run when you're kicking)
   const kick = updateKickMeter(latest.hud, takeKickTaps(), stick.x, dt, dev);
@@ -443,15 +480,17 @@ function frame(now: number) {
 
   // everyone, a little in the past
   for (let i = 0; i < views.length; i++) {
-    const k = i * 5;
+    const k = i * STRIDE;
     const v = views[i];
     v.root.position.set(
       THREE.MathUtils.lerp(a.p[k], b.p[k], t), 0,
       THREE.MathUtils.lerp(a.p[k + 1], b.p[k + 1], t),
     );
     v.root.rotation.y = lerpAngle(a.p[k + 2], b.p[k + 2], t);
-    v.update(ANIMS[b.p[k + 3]] as Anim, b.p[k + 4], dt);
+    v.update(ANIMS[b.p[k + 3]] as Anim, b.p[k + 4], dt, b.p[k + 5]);
   }
+  // decoys, bodyguards, ropes, grease
+  extras?.update(a, b, t, views, latest.hud.you, dt);
 
   // you, in the present
   const pred = ctl >= 0 ? predict(latest) : null;
@@ -490,11 +529,37 @@ function frame(now: number) {
   const moved = ball.position.distanceTo(prevBall);
   if (moved > 0.05) ball.lookAt(ball.position.clone().add(ball.position.clone().sub(prevBall)));
 
+  // mines, smoke, gunfire, gore
+  const you = latest.hud.you;
+  itemfx.update(a, views, you, dt, now);
+  let xray = false;
+  views.forEach((v, i) => {
+    const p = v.root.position;
+    let inSmoke = false;
+    if ((i < 7 ? 0 : 1) === you) {
+      for (let j = 0; j < a.smokes.length; j += 4) {
+        if (a.smokes[j + 2] === you && Math.hypot(p.x - a.smokes[j], p.z - a.smokes[j + 1]) < smokeRadius(a.smokes[j + 3]) + 1.5) inSmoke = true;
+      }
+    }
+    v.setXray(inSmoke);
+    xray ||= inSmoke;
+  });
+
   // controlled-player ring
   // yellow while you steer him; blinking white while the AI runs your selected defender
   ring.visible = latest.ctl >= 0 && (latest.ctlActive || Math.floor(now / 250) % 2 === 0);
   ringMat.color.setHex(latest.ctlActive ? 0xffe03b : 0xffffff);
   if (latest.ctl >= 0) ring.position.set(views[latest.ctl].root.position.x, 0.04, views[latest.ctl].root.position.z);
+
+  // who has the ball
+  carrierMark.g.visible = latest.bh >= 0;
+  if (latest.bh >= 0) {
+    const v = views[latest.bh];
+    const bob = Math.sin(now / 1000 * 5) * 0.08;
+    carrierMark.g.position.set(v.root.position.x, 2.55 + v.lift + bob, v.root.position.z);
+    carrierMark.g.rotation.y = now / 1000 * 3;
+    carrierMark.fill.color.setHex(MARK_COLORS[latest.bh < 7 ? 0 : 1]);
+  }
 
   // throw icons
   icons.forEach((s, i) => {
@@ -519,9 +584,20 @@ function frame(now: number) {
   focus.z += (target.z - focus.z) * k;
   camAng += ((dir > 0 ? 0 : Math.PI) - camAng) * (1 - Math.exp(-dt * 4));
   const sa = Math.sin(camAng), ca = Math.cos(camAng);
-  camPos.set(focus.x * 0.7 - 15 * sa, 12, focus.z - 15 * ca);
+  if (b.hud.kickCam) {
+    // field goals and extra points: stay behind the kicker, tilted up at the posts, and let the ball fly away
+    // from you (following it into the stands, with the crowd bouncing, is sickening)
+    const kd = b.hud.dir;
+    camPos.set(0, 9, b.hud.los - kd * 20);
+    camLookWant.set(0, 4.5, kd * END_Z);
+    focus.set(0, 0, b.hud.los); // so play resumes from here, not from wherever the ball landed
+  } else {
+    camPos.set(focus.x * 0.7 - 15 * sa, 12, focus.z - 15 * ca);
+    camLookWant.set(focus.x * 0.9 + 8 * sa, 0, focus.z + 8 * ca);
+  }
   camera.position.lerp(camPos, 1 - Math.exp(-dt * 6));
-  camera.lookAt(focus.x * 0.9 + 8 * sa, 0, focus.z + 8 * ca);
+  camLook.lerp(camLookWant, 1 - Math.exp(-dt * 6));
+  camera.lookAt(camLook);
   // backed up deep in your own end, the camera sits behind the goalposts: don't let them block the view
   for (const g of stadium.posts) g.visible = camera.position.z * Math.sign(g.position.z) < END_Z - 2;
 
@@ -546,6 +622,22 @@ function frame(now: number) {
   renderHud(latest, dev);
   camera.position.add(effects.shakeOffset);
   renderer.render(scene, camera);
+  if (xray) {
+    // second pass: only the x-ray layer, flat team colour, on top of everything
+    xrayMats[you].color.set(TEAMS[you].endzone).offsetHSL(0, 0, 0.25);
+    const bg = scene.background, fog = scene.fog;
+    scene.background = null; // or the second pass paints the sky over the first
+    scene.fog = null;
+    scene.overrideMaterial = xrayMats[you];
+    camera.layers.set(XRAY_LAYER);
+    renderer.autoClear = false;
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+    camera.layers.set(0);
+    scene.overrideMaterial = null;
+    scene.background = bg;
+    scene.fog = fog;
+  }
   camera.position.sub(effects.shakeOffset);
 }
 

@@ -1,14 +1,15 @@
 // Keyboard and gamepad. Buttons mean different things depending on what you're
 // doing (the HUD prompt), as in Madden: A snaps, then throws to receiver 1, then
 // dives with the ball... Movement comes out in screen terms (x = right, y = up the
-// screen); main.ts turns it into field directions using the camera.
+// screen); main.ts turns it into field directions using the camera. The item
+// button (I / LB) is the same everywhere: it uses whatever you bought.
 
 import { poke } from './sound';
 import type { Prompt, Press } from '../shared/types';
 import { menuOpen } from './lobby';
 
 export type Device = 'kb' | 'pad';
-export type MenuKey = 'up' | 'down' | 'left' | 'right' | 'ok' | 'prevTab' | 'nextTab' | number;
+export type MenuKey = 'up' | 'down' | 'left' | 'right' | 'ok' | 'prevTab' | 'nextTab' | 'shop' | number;
 
 const keys = new Set<string>();
 const queued: Press[] = [];
@@ -33,8 +34,10 @@ export function takeKickTaps(): number {
 }
 
 // What each button does in each situation
-type Button = 'A' | 'B' | 'X' | 'Y' | 'J' | 'K' | 'L' | 'SPACE' | 'TAB';
+type Button = 'A' | 'B' | 'X' | 'Y' | 'J' | 'K' | 'L' | 'SPACE' | 'TAB' | 'ITEM';
+const ITEM_PROMPTS: Prompt[] = ['throw', 'run', 'endzone', 'hawk', 'defense'];
 function pressFor(b: Button): Press | null {
+  if (b === 'ITEM') return ITEM_PROMPTS.includes(prompt) ? 'item' : null;
   switch (prompt) {
     case 'snap': return b === 'A' || b === 'SPACE' ? 'snap' : null;
     case 'final': return b === 'A' || b === 'SPACE' ? 'snap' : null;
@@ -48,16 +51,16 @@ function pressFor(b: Button): Press | null {
     case 'cpu-snap':
     case 'defense':
       if (b === 'B' || b === 'TAB') return 'switch';
-      if (b === 'A' || b === 'SPACE') return 'tackle';
+      if (b === 'X' || b === 'SPACE') return 'tackle'; // X on Xbox, Square on PlayStation
       return null;
     default: return null;
   }
 }
 
-const KEY_BUTTON: Record<string, Button> = { Space: 'SPACE', KeyJ: 'J', KeyK: 'K', KeyL: 'L', Tab: 'TAB' };
+const KEY_BUTTON: Record<string, Button> = { Space: 'SPACE', KeyJ: 'J', KeyK: 'K', KeyL: 'L', Tab: 'TAB', KeyI: 'ITEM' };
 const MENU_KEYS: Record<string, MenuKey> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left',
-  ArrowRight: 'right', KeyD: 'right', Enter: 'ok', Space: 'ok', KeyQ: 'prevTab', KeyE: 'nextTab',
+  ArrowRight: 'right', KeyD: 'right', Enter: 'ok', Space: 'ok', KeyQ: 'prevTab', KeyE: 'nextTab', Tab: 'shop',
 };
 
 window.addEventListener('keydown', (e) => {
@@ -125,11 +128,16 @@ function readPad() {
     if (pressed(PAD.A)) menu.push('ok');
     if (pressed(PAD.LB)) menu.push('prevTab');
     if (pressed(PAD.RB)) menu.push('nextTab');
+    if (pressed(PAD.Y)) menu.push('shop');
   } else if (prompt === 'kick') {
     if (pressed(PAD.A)) kickTaps++;
   } else {
     for (const b of ['A', 'B', 'X', 'Y'] as const) {
       const press = pressed(PAD[b]) && pressFor(b);
+      if (press) queued.push(press);
+    }
+    if (pressed(PAD.LB)) {
+      const press = pressFor('ITEM');
       if (press) queued.push(press);
     }
   }

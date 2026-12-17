@@ -14,6 +14,18 @@ export const ACCEL = 24;                 // yd/s² toward the wanted velocity
 export const TURBO_MULT = 1.22;
 export const PURSUIT_MULT = 1.2;       // computer defenders sprint when chasing the ball
 export const READ_DELAY = 0.35;        // seconds before the defense reacts to a handoff or catch
+// Coverage strength knobs (turn these to make the computer defense easier or harder)
+export const COVER_READ_TICKS = 3;     // man coverage reacts to where the receiver was this many ticks ago (was 7)
+export const COVER_ANTICIPATE = 0.6;   // 0..1: how much a cover man reads the receiver's route instead of just chasing him
+export const ZONE_STICK = 1.5;
+export const WINDUP_READ = 0.08;       // seconds into the QB's windup before cover men read where he's looking and break
+export const THROW_REACT_COVER = 4;    // ticks after the release before the man covering the target goes for the ball (was 12)
+export const THROW_REACT = 8;          // ...and everyone else in range
+export const TIE_BREAKUP = 0.3;        // defender reaches the ball as soon as the receiver: chance it's broken up...
+export const TIE_PICK = 0.05;          // ...or picked off (the rest are caught as normal)
+export const TIE_MARGIN = 0.3;         // "as soon as": within this many yards of the receiver's distance to the ball
+export const SCRAMBLE_CHASE = 1.2;     // D-line sprint speed after a QB who's left the pocket (1 = normal speed)
+export const TEND_STRENGTH = 1;        // 0 = CPU play calls ignore your tendencies, 1 = full, >1 = exaggerated         // a zone defender keeps his receiver unless another is this much more dangerous
 export const TURBO_DRAIN = 0.45;         // stamina per second while sprinting (stamina is 0..1)
 export const TURBO_REGEN = 0.3;
 export const TURBO_REST = 0.6;           // seconds off the button before stamina starts coming back
@@ -50,9 +62,10 @@ export const SPEED: Record<string, number> = {
 };
 
 // Game flow
-export const QUARTER_SECS = 180;         // 3-minute quarters; the clock runs during plays...
-export const PLAY_RUNOFF = 10;           // ...and this many seconds come off between plays (Blitz-style)
-export const PLAYCALL_SECS = 15;         // time to pick a play
+export const QUARTER_SECS = 90;          // 1:30 quarters; the clock only runs during plays
+export const PLAYCALL_SECS = 30;         // time to shop and pick a play
+/** Off for now so the shop can be looked over at leisure: play calling waits for both picks. */
+export const PLAYCALL_CLOCK = false;
 export const BREAK_PAUSE = 3;            // end of quarter / halftime / overtime banners
 export const LATE_HIT_WINDOW = 1.0;      // seconds after the whistle you can still lay a hit
 export const PLAY_CLOCK = 20;            // seconds to snap (or kick) once lined up, or it's delay of game
@@ -87,6 +100,7 @@ export const KICK_HOOK_MAX = 0.25;       // radians of hook on a kickoff / punt 
 export const FG_HOOK_MAX = 0.16;         // ...and on a field goal or extra point
 export const KICKOFF_YARD = 35;          // kick off from your own 35 (20 after a safety)
 export const XP_YARD = 10;               // extra points are snapped from the 10
+export const TWO_PT_YARD = 2;            // two-point tries are run from the 2
 export const FG_SNAP_DEPTH = 7;          // the holder is 7 yards behind the line
 export const PUNT_SNAP_DEPTH = 12;
 export const CROSSBAR_Y = 3.33;          // 10 feet
